@@ -1,36 +1,39 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# FPL H2H Matchup Viewer
 
-## Getting Started
+Opponent-first viewer for Fantasy Premier League head-to-head leagues.
+Read only, public FPL API, no login.
 
-First, run the development server:
+URL: `/league/{leagueId}/gw/{gw}?entry={teamId}&mode=prep|live|review`
+(`mode` is optional; by default it follows the deadline and gameweek status.)
+
+## Run
 
 ```bash
+npm install
 npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Behind an HTTPS proxy (e.g. a sandbox), Node's fetch needs `NODE_USE_ENV_PROXY=1`.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+## Status
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+- [x] Step 1: finished-gameweek matchup (score, shared vs differentials, captain, bench, autosubs, chips, hits).
+      Engine checked against FPL's official points for all 12 teams in The Nonlocals, GW1–12: 144/144 exact.
+- [ ] Step 2: live polling, live table, all 6 matchups live
+- [ ] Step 3: prep mode
+- [ ] Step 4: win chance, what-if
+- [ ] Step 5: review mode, season matrix
 
-## Learn More
+## Code map
 
-To learn more about Next.js, take a look at the following resources:
+- `src/lib/fpl/client.ts`: server-only FPL fetch with caching and backoff
+- `src/lib/fpl/parse.ts`: defensive parsers for every endpoint
+- `src/lib/fpl/score.ts`: pure scoring engine (autosubs, captaincy, chips, hits, shared/differential split)
+- `src/lib/matchup.ts`: joins the calls into one matchup view
+- `src/app/api/matchup`: JSON endpoint for client polling (step 2)
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+## Notes
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
-
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+- Once a gameweek is finished, FPL returns picks with autosubs already applied (sub moved into the XI).
+  The engine simulates autosubs for live weeks and labels FPL's own subs afterwards.
+- `bootstrap-static` is ~2.4 MB, above Next's 2 MB fetch-cache limit, so a trimmed copy is cached instead.
