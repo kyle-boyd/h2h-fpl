@@ -9,6 +9,8 @@ export interface LiveMatch extends H2HMatch {
   /** Players with points still to come (not started or playing). */
   toPlay1: number;
   toPlay2: number;
+  /** At least one counting player on either side has played or is playing. */
+  underway: boolean;
 }
 
 export interface TableRow extends StandingRow {
@@ -31,7 +33,8 @@ export function liveTable(rows: StandingRow[], matches: LiveMatch[], gw: number,
     const base: TableRow = { ...r, liveRank: r.rank, liveResult: null, livePoints: r.points, livePointsFor: r.pointsFor };
     if (mode === "prep" || r.played !== before) return base;
     const m = matches.find((x) => x.entry1.id === r.entryId || x.entry2.id === r.entryId);
-    if (!m) return base;
+    // Don't hand out a 0-0 "draw" before anyone in the match has kicked a ball.
+    if (!m || (mode === "live" && !m.underway)) return base;
     const [mine, theirs] = m.entry1.id === r.entryId ? [m.live1, m.live2] : [m.live2, m.live1];
     const res = mine > theirs ? "W" : mine < theirs ? "L" : "D";
     tableIsLive = true;

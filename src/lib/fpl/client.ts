@@ -17,8 +17,8 @@ export class FplError extends Error {
 export const TTL = {
   static: 3600,
   staticNearDeadline: 300,
-  live: 60,
-  fixtures: 60,
+  live: 30,
+  fixtures: 30,
   picksLive: 300,
   picksFinished: 86400,
   league: 300,
@@ -27,11 +27,42 @@ export const TTL = {
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 /**
- * GET a path from the FPL API, cached for `revalidate` seconds.
+ * Fast-changing data (live points, fixtures, picks during the week, league)
+ * bypasses Next's data cache: that cache is stale-while-revalidate, so the first
+ * request after a quiet spell would get data from hours ago. Instead keep a
+ * small per-server-instance memory cache that never serves past its expiry,
+ * and shares one in-flight request between concurrent callers.
+ * Long-lived data (>= 1 hour) still uses Next's cache.
+ */
+const MEMO_MAX_TTL = 3600;
+const NOT_FOUND_TTL = 30; // "not public yet" can flip at the deadline
+const memo = new Map<string, { expires: number; value: Promise<unknown | null> }>();
+
+export function fplGet(path: string, revalidate: number): Promise<unknown | null> {
+  if (revalidate <= 0 || revalidate >= MEMO_MAX_TTL) return fetchFpl(path, revalidate);
+  const key = `${revalidate}:${path}`;
+  const hit = memo.get(key);
+  if (hit && hit.expires > Date.now()) return hit.value;
+  const value = fetchFpl(path, 0);
+  memo.set(key, { expires: Date.now() + revalidate * 1000, value });
+  value.then(
+    (v) => {
+      if (v === null) memo.set(key, { expires: Date.now() + NOT_FOUND_TTL * 1000, value });
+    },
+    () => memo.delete(key), // never cache failures
+  );
+  if (memo.size > 500) {
+    for (const [k, e] of memo) if (e.expires <= Date.now()) memo.delete(k);
+  }
+  return value;
+}
+
+/**
+ * GET a path from the FPL API (Next-cached for `revalidate` seconds if > 0).
  * Backs off on 429/403/5xx (max 3 tries). 404 is returned as null so callers
  * can treat "not public yet" (e.g. picks before the deadline) as a normal case.
  */
-export async function fplGet(path: string, revalidate: number): Promise<unknown | null> {
+async function fetchFpl(path: string, revalidate: number): Promise<unknown | null> {
   let lastStatus = 0;
   for (let attempt = 0; attempt < 3; attempt++) {
     let res: Response;

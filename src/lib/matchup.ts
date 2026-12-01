@@ -56,6 +56,8 @@ export interface MatchupView {
 
 export class ViewError extends Error {}
 
+const hasStarted = (t: ScoredTeam | undefined) =>
+  !!t && t.picks.some((p) => p.counts && (p.state === "playing" || p.state === "done"));
 const playersLeft = (t: ScoredTeam | undefined) => (t ? t.toPlay + t.playing : 0);
 
 async function mapLimit<T, R>(items: T[], limit: number, fn: (x: T) => Promise<R>): Promise<R[]> {
@@ -170,6 +172,7 @@ export async function loadMatchup(leagueId: number, gw: number, entryId: number 
       live2: x.entry2.id !== null ? scored.get(x.entry2.id)?.netPoints ?? x.entry2.points : x.entry2.points,
       toPlay1: x.entry1.id !== null ? playersLeft(scored.get(x.entry1.id)) : 0,
       toPlay2: x.entry2.id !== null ? playersLeft(scored.get(x.entry2.id)) : 0,
+      underway: [x.entry1.id, x.entry2.id].some((id) => id !== null && hasStarted(scored.get(id))),
     }));
     const { table, tableIsLive } = liveTable(standings.rows, liveMatches, gw, standings.startEvent, autoMode);
     const withLive = { ...base, matches: liveMatches, table, tableIsLive };

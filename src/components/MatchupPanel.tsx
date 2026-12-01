@@ -68,8 +68,8 @@ export default function MatchupPanel({ view, finished }: { view: MatchupView; fi
       <section className="panel" aria-label="Where the gap comes from">
         <h2>Where the gap comes from</h2>
         <ul className="facts">
-          <li><span>Players only you have</span><span className="num net-pos">+{onlyMine}</span></li>
-          <li><span>Players only they have</span><span className="num net-neg">−{onlyTheirs}</span></li>
+          <li><span>Players only you have</span><span className={`num ${onlyMine ? "net-pos" : ""}`}>{onlyMine ? `+${onlyMine}` : "0"}</span></li>
+          <li><span>Players only they have</span><span className={`num ${onlyTheirs ? "net-neg" : ""}`}>{onlyTheirs ? `−${onlyTheirs}` : "0"}</span></li>
           <li>
             <span>Shared players {sharedNet !== 0 ? "(captain swing)" : "(cancel out)"}</span>
             <span className={`num ${sharedNet > 0 ? "net-pos" : sharedNet < 0 ? "net-neg" : ""}`}>{signed(sharedNet)}</span>
