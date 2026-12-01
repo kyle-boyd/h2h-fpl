@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
+import BiggestSwings from "@/components/BiggestSwings";
 import EntryPicker from "@/components/EntryPicker";
 import MatchupPanel from "@/components/MatchupPanel";
 import { LeagueColumn, ScoreFacts, SwitchTeamLink } from "@/components/SideColumns";
@@ -118,7 +119,10 @@ export default async function Page({ params, searchParams }: { params: Params; s
 
         <aside className="col-right">
           {mode !== "prep" && hasPicks ? (
-            <ScoreFacts view={view} />
+            <>
+              <BiggestSwings view={view} live={view.autoMode === "live"} />
+              <ScoreFacts view={view} />
+            </>
           ) : (
             <section className="panel"><h2>Differential finder</h2><p className="muted small">Arrives in step 3.</p></section>
           )}
