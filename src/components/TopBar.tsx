@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState, useTransition } from "react";
 import { viewHref, type ModeParam } from "@/lib/urls";
 
 interface Props {
@@ -14,7 +14,10 @@ interface Props {
   autoMode: ModeParam;
   entry: number | null;
   deadline: string;
+  fetchedAt: string;
 }
+
+const POLL_MS = 60_000;
 
 function useNow(intervalMs: number) {
   const [now, setNow] = useState<number | null>(null);
@@ -35,9 +38,41 @@ function countdown(ms: number) {
   return d > 0 ? `${d}d ${h}h ${m}m` : `${h}h ${m}m ${s}s`;
 }
 
-export default function TopBar({ leagueId, leagueName, gw, events, mode, autoMode, entry, deadline }: Props) {
+export default function TopBar({ leagueId, leagueName, gw, events, mode, autoMode, entry, deadline, fetchedAt }: Props) {
   const router = useRouter();
   const now = useNow(1000);
+  const [refreshing, startRefresh] = useTransition();
+  const lastRefresh = useRef(0);
+
+  // Live polling: re-render from the server every minute while the tab is visible,
+  // and straight away when the user comes back to a stale tab.
+  useEffect(() => {
+    if (autoMode !== "live") return;
+    lastRefresh.current = Date.now();
+    const refresh = () => {
+      if (document.visibilityState !== "visible") return;
+      lastRefresh.current = Date.now();
+      startRefresh(() => router.refresh());
+    };
+    const t = setInterval(refresh, POLL_MS);
+    const onVis = () => {
+      if (document.visibilityState === "visible" && Date.now() - lastRefresh.current > POLL_MS) refresh();
+    };
+    document.addEventListener("visibilitychange", onVis);
+    return () => {
+      clearInterval(t);
+      document.removeEventListener("visibilitychange", onVis);
+    };
+  }, [autoMode, router]);
+
+  // When the deadline passes on an open prep page, reload so it flips to live.
+  const deadlinePassed = now !== null && now >= Date.parse(deadline);
+  useEffect(() => {
+    if (autoMode === "prep" && deadlinePassed) {
+      const t = setTimeout(() => startRefresh(() => router.refresh()), 15_000);
+      return () => clearTimeout(t);
+    }
+  }, [autoMode, deadlinePassed, router]);
   const ids = events.map((e) => e.id);
   const prev = ids.includes(gw - 1) ? gw - 1 : null;
   const next = ids.includes(gw + 1) ? gw + 1 : null;
@@ -108,7 +143,15 @@ export default function TopBar({ leagueId, leagueName, gw, events, mode, autoMod
           </span>
         )}
         {autoMode === "live" && (
-          <span><span className="live-dot" aria-hidden="true" />Live</span>
+          <span className="refresh">
+            <span><span className="live-dot" aria-hidden="true" />Live</span>
+            <span className="small">
+              {refreshing ? "Updating…" : `Updated ${new Date(fetchedAt).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}`}
+            </span>
+            <button type="button" onClick={() => startRefresh(() => router.refresh())} disabled={refreshing}>
+              Refresh now
+            </button>
+          </span>
         )}
         {autoMode === "review" && <span>Gameweek finished</span>}
       </div>

@@ -41,6 +41,8 @@ export interface ScoredPick {
   explain: ExplainStat[];
   /** Waiting on a bench player whose game has not finished yet. */
   subPending: boolean;
+  /** Bonus from live BPS not yet confirmed by FPL (included in points). */
+  provisionalBonus: number;
 }
 
 export interface ScoredTeam {
@@ -52,6 +54,9 @@ export interface ScoredTeam {
   benchPoints: number; // points left on the bench (0 under Bench Boost)
   autoSubs: { in: number; out: number }[];
   captainNote: string | null;
+  /** Counting players whose game has not started / is in progress. */
+  toPlay: number;
+  playing: number;
   /** Comparison with FPL's own total, when FPL has one. */
   official: { points: number; matches: boolean; diff: number } | null;
 }
@@ -83,6 +88,7 @@ export function scoreTeam(
   live: Map<number, LivePlayer>,
   gwFixtures: Fixture[],
   boot: Bootstrap,
+  provBonus: Map<number, Map<number, number>> = new Map(),
 ): ScoredTeam {
   const chip = entry.activeChip;
   const benchBoost = chip === "bboost";
@@ -93,6 +99,9 @@ export function scoreTeam(
     const teamId = pl?.teamId ?? -1;
     const fx = teamFixtures(teamId, gwFixtures);
     const lv = live.get(p.playerId);
+    const prov = [...(provBonus.get(p.playerId)?.values() ?? [])].reduce((a, b) => a + b, 0);
+    const explain = (lv?.explain ?? []).flatMap((x) => x.stats);
+    if (prov > 0) explain.push({ identifier: "bonus_provisional", points: prov, value: prov });
     return {
       playerId: p.playerId,
       name: pl?.webName ?? `Player ${p.playerId}`,
@@ -102,7 +111,7 @@ export function scoreTeam(
       counts: benchBoost || p.slot <= 11,
       role: p.slot <= 11 ? "starter" : "bench",
       multiplier: 0,
-      points: lv?.totalPoints ?? 0,
+      points: (lv?.totalPoints ?? 0) + prov,
       contribution: 0,
       minutes: lv?.minutes ?? 0,
       isCaptain: false,
@@ -120,8 +129,9 @@ export function scoreTeam(
           state: fixtureState(f),
         };
       }),
-      explain: (lv?.explain ?? []).flatMap((x) => x.stats),
+      explain,
       subPending: false,
+      provisionalBonus: prov,
     };
   });
 
@@ -207,8 +217,11 @@ export function scoreTeam(
   const benchPoints = benchBoost
     ? 0
     : rows.filter((r) => !r.counts).reduce((s, r) => s + r.points, 0);
+  const counting = rows.filter((r) => r.counts || r.subPending);
+  // Official total excludes provisional bonus, so only compare when there is none.
+  const anyProv = rows.some((r) => r.counts && r.provisionalBonus > 0);
   const official =
-    entry.officialPoints !== null
+    entry.officialPoints !== null && !anyProv
       ? {
           points: entry.officialPoints,
           diff: grossPoints - entry.officialPoints,
@@ -225,6 +238,8 @@ export function scoreTeam(
     benchPoints,
     autoSubs,
     captainNote,
+    toPlay: counting.filter((r) => r.state === "notStarted").length,
+    playing: counting.filter((r) => r.state === "playing").length,
     official,
   };
 }

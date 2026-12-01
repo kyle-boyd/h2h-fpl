@@ -52,6 +52,7 @@ export default async function Page({ params, searchParams }: { params: Params; s
       autoMode={view.autoMode}
       entry={entry}
       deadline={view.event.deadline}
+      fetchedAt={view.fetchedAt}
     />
   );
 
@@ -101,11 +102,6 @@ export default async function Page({ params, searchParams }: { params: Params; s
             </section>
           ) : hasPicks ? (
             <>
-              {mode === "live" && view.autoMode === "live" && (
-                <p className="notice small">
-                  Points as of {new Date(view.fetchedAt).toUTCString()}. Reload to update; auto-refresh arrives in step 2.
-                </p>
-              )}
               <MatchupPanel view={view} finished={view.event.finished} />
             </>
           ) : (

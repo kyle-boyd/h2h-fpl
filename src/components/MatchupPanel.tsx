@@ -41,6 +41,7 @@ export default function MatchupPanel({ view, finished }: { view: MatchupView; fi
             <span className="team">{m.me.teamName}</span>
             <span className="muted">{m.me.managerName}</span>
             <span className="score num">{me.netPoints}</span>
+            {!finished && <span className="toplay">{toPlayText(me)}</span>}
             <span className="extra">
               {me.transferCost > 0 && <>Hit −{me.transferCost} · </>}
               {me.chip && <span className="badge chip">{chipName(me.chip)}</span>}
@@ -55,6 +56,7 @@ export default function MatchupPanel({ view, finished }: { view: MatchupView; fi
             <span className="team">{m.them.teamName}</span>
             <span className="muted">{m.them.managerName}</span>
             <span className="score num">{them.netPoints}</span>
+            {!finished && <span className="toplay">{toPlayText(them)}</span>}
             <span className="extra">
               {them.chip && <span className="badge chip">{chipName(them.chip)}</span>}
               {them.transferCost > 0 && <> · Hit −{them.transferCost}</>}
@@ -146,6 +148,12 @@ export default function MatchupPanel({ view, finished }: { view: MatchupView; fi
       </section>
     </>
   );
+}
+
+function toPlayText(t: { toPlay: number; playing: number }) {
+  const left = t.toPlay + t.playing;
+  if (left === 0) return "All players done";
+  return `${left} still to play${t.playing ? ` (${t.playing} on now)` : ""}`;
 }
 
 export function CaptainLine({ p }: { p: ScoredPick | undefined }) {

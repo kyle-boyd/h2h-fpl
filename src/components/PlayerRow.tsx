@@ -13,6 +13,7 @@ const LABELS: Record<string, string> = {
   red_cards: "Red card",
   saves: "Saves",
   bonus: "Bonus",
+  bonus_provisional: "Bonus (provisional, from BPS)",
   defensive_contribution: "Defensive contribution (DefCon)",
 };
 
@@ -35,6 +36,14 @@ export function Badges({ p, showCaptaincy = true }: { p: ScoredPick; showCaptain
       {showCaptaincy && p.pickedVice && !p.isCaptain && <span className="badge vc" title="Vice captain">V</span>}
       {p.role === "subIn" && <span className="badge in" title="Came on as an automatic sub">Sub on</span>}
       {p.role === "subOut" && <span className="badge out" title="Replaced by an automatic sub">Subbed off</span>}
+      {p.subPending && (
+        <span className="badge pending" title="Did not play. A bench player whose game is not over yet may come on.">Sub waiting</span>
+      )}
+      {p.provisionalBonus > 0 && (
+        <span className="badge prov" title="Bonus from current BPS. FPL confirms it about an hour after full time.">
+          +{p.provisionalBonus} bonus (provisional)
+        </span>
+      )}
     </>
   );
 }

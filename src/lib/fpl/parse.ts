@@ -154,6 +154,28 @@ export interface Fixture {
   awayScore: number | null;
   homeDifficulty: number;
   awayDifficulty: number;
+  /** Per-player BPS in this fixture (both teams). */
+  bps: { playerId: number; value: number }[];
+  /** Bonus FPL has awarded in this fixture (empty until confirmed). */
+  bonus: { playerId: number; value: number }[];
+}
+
+function fixtureStat(f: Obj, identifier: string): { playerId: number; value: number }[] {
+  if (!Array.isArray(f.stats)) return [];
+  const st = f.stats.find((x) => isObj(x) && x.identifier === identifier);
+  if (!isObj(st)) return [];
+  const out: { playerId: number; value: number }[] = [];
+  for (const side of ["h", "a"]) {
+    const list = st[side];
+    if (!Array.isArray(list)) continue;
+    for (const r of list) {
+      if (!isObj(r)) continue;
+      const playerId = optNum(r, "element");
+      const value = optNum(r, "value");
+      if (playerId !== null && value !== null) out.push({ playerId, value });
+    }
+  }
+  return out;
 }
 
 export function parseFixtures(raw: unknown): Fixture[] {
@@ -171,6 +193,8 @@ export function parseFixtures(raw: unknown): Fixture[] {
     awayScore: optNum(f, "team_a_score"),
     homeDifficulty: optNum(f, "team_h_difficulty", 3)!,
     awayDifficulty: optNum(f, "team_a_difficulty", 3)!,
+    bps: fixtureStat(f, "bps"),
+    bonus: fixtureStat(f, "bonus"),
   }));
 }
 
@@ -277,11 +301,13 @@ export interface StandingRow {
   won: number;
   drawn: number;
   lost: number;
+  played: number;
   pointsFor: number;
 }
 export interface H2HStandings {
   leagueId: number;
   leagueName: string;
+  startEvent: number;
   rows: StandingRow[];
   hasNext: boolean;
 }
@@ -293,6 +319,7 @@ export function parseStandings(raw: unknown): H2HStandings {
   return {
     leagueId: num(league, "id", "league"),
     leagueName: str(league, "name", "league"),
+    startEvent: optNum(league, "start_event", 1)!,
     hasNext: bool(st, "has_next"),
     rows: rows(arr(st.results, "standings.results"), "standings.results", (r, w) => ({
       entryId: num(r, "entry", w),
@@ -304,6 +331,7 @@ export function parseStandings(raw: unknown): H2HStandings {
       won: optNum(r, "matches_won", 0)!,
       drawn: optNum(r, "matches_drawn", 0)!,
       lost: optNum(r, "matches_lost", 0)!,
+      played: optNum(r, "matches_played", 0)!,
       pointsFor: optNum(r, "points_for", 0)!,
     })),
   };

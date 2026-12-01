@@ -5,10 +5,12 @@ import { CaptainLine, chipName } from "./MatchupPanel";
 
 export function LeagueColumn({ view, entry }: { view: MatchupView; entry: number | null }) {
   const themId = view.matchup?.them.entryId;
+  const started = view.autoMode !== "prep";
+  const live = view.autoMode === "live";
   return (
     <>
       <section className="panel" aria-label="League table">
-        <h2>Table</h2>
+        <h2>{view.tableIsLive ? (live ? "Live table" : "Table incl. this week") : "Table"}</h2>
         <table className="tbl">
           <colgroup><col className="c-rank" /><col /><col className="c-wdl" /><col className="c-for" /><col className="c-pts" /></colgroup>
           <thead>
@@ -18,22 +20,37 @@ export function LeagueColumn({ view, entry }: { view: MatchupView; entry: number
             </tr>
           </thead>
           <tbody>
-            {view.standings.map((r) => (
-              <tr key={r.entryId} className={r.entryId === entry ? "me" : r.entryId === themId ? "them" : undefined}>
-                <td className="num">{r.rank}</td>
-                <td className="name" title={`${r.entryName} · ${r.playerName}`}>
-                  {r.entryName}
-                  {r.entryId === entry && <span className="sr-label small"> (you)</span>}
-                  {r.entryId === themId && <span className="sr-label small"> (opp)</span>}
-                </td>
-                <td className="num">{r.won}-{r.drawn}-{r.lost}</td>
-                <td className="num">{r.pointsFor}</td>
-                <td className="num"><strong>{r.points}</strong></td>
-              </tr>
-            ))}
+            {view.table.map((r) => {
+              const move = r.rank - r.liveRank;
+              const w = r.won + (r.liveResult === "W" ? 1 : 0);
+              const d = r.drawn + (r.liveResult === "D" ? 1 : 0);
+              const l = r.lost + (r.liveResult === "L" ? 1 : 0);
+              return (
+                <tr key={r.entryId} className={r.entryId === entry ? "me" : r.entryId === themId ? "them" : undefined}>
+                  <td className="num">{r.liveRank}</td>
+                  <td className="name" title={`${r.entryName} · ${r.playerName}`}>
+                    {move !== 0 && (
+                      <span className={move > 0 ? "up" : "down"} aria-label={move > 0 ? `up ${move}` : `down ${-move}`}>
+                        {move > 0 ? "▲" : "▼"}{" "}
+                      </span>
+                    )}
+                    {r.entryName}
+                    {r.entryId === entry && <span className="small"> (you)</span>}
+                    {r.entryId === themId && <span className="small"> (opp)</span>}
+                  </td>
+                  <td className="num">{w}-{d}-{l}</td>
+                  <td className="num">{r.livePointsFor}</td>
+                  <td className="num"><strong>{r.livePoints}</strong></td>
+                </tr>
+              );
+            })}
           </tbody>
         </table>
-        <p className="small muted">Table as of the latest FPL update. Live table arrives in step 2.</p>
+        <p className="small muted">
+          {view.tableIsLive
+            ? `Includes GW ${view.gw} results${live ? " as they stand now" : ""}. ▲▼ = change vs FPL's saved table.`
+            : view.autoMode === "review" ? "FPL's current table (not as it stood in this gameweek)." : "FPL's current table."}
+        </p>
       </section>
 
       <section className="panel" aria-label={`Gameweek ${view.gw} matches`}>
@@ -41,29 +58,30 @@ export function LeagueColumn({ view, entry }: { view: MatchupView; entry: number
         <ul className="fixture-list">
           {view.matches.map((mt) => {
             const mine = mt.entry1.id === entry || mt.entry2.id === entry;
-            const started = view.autoMode !== "prep";
-            const w1 = started && mt.entry1.points > mt.entry2.points;
-            const w2 = started && mt.entry2.points > mt.entry1.points;
+            const w1 = started && mt.live1 > mt.live2;
+            const w2 = started && mt.live2 > mt.live1;
             return (
               <li key={mt.id} className={mine ? "mine" : undefined}>
-                <span className={`l${w1 ? " won" : ""}`} title={mt.entry1.player}>{mt.entry1.name}</span>
-                <span className="s num">
-                  {started ? `${mt.entry1.points} - ${mt.entry2.points}` : "v"}
+                <span className={`l${w1 ? " won" : ""}`} title={mt.entry1.player}>
+                  {mt.entry1.name}
+                  {live && <span className="left">{mt.toPlay1} left</span>}
                 </span>
-                <span className={`r${w2 ? " won" : ""}`} title={mt.entry2.player}>{mt.entry2.name}</span>
+                <span className="s num">{started ? `${mt.live1} - ${mt.live2}` : "v"}</span>
+                <span className={`r${w2 ? " won" : ""}`} title={mt.entry2.player}>
+                  {mt.entry2.name}
+                  {live && <span className="left">{mt.toPlay2} left</span>}
+                </span>
               </li>
             );
           })}
         </ul>
-        {view.autoMode === "live" && (
-          <p className="small muted">Other matches show FPL&apos;s last saved scores, not live. Live scores arrive in step 2.</p>
-        )}
+        {live && <p className="small muted">Live scores after autosubs and hits. &ldquo;Left&rdquo; = players still to play.</p>}
       </section>
     </>
   );
 }
 
-function SideFacts({ side, label, cls }: { side: Side; label: string; cls: "me" | "them" }) {
+function SideFacts({ side, label, cls, finished }: { side: Side; label: string; cls: "me" | "them"; finished: boolean }) {
   const t = side.team!;
   const cap = t.picks.find((p) => p.isCaptain);
   const name = (id: number) => t.picks.find((p) => p.playerId === id)?.name ?? `#${id}`;
@@ -86,7 +104,9 @@ function SideFacts({ side, label, cls }: { side: Side; label: string; cls: "me" 
         <li><span>Left on bench</span><span className="num">{t.benchPoints} pts</span></li>
         <li>
           <span>Check vs FPL</span>
-          {t.official ? (
+          {!finished ? (
+            <span className="muted">After the gameweek ends</span>
+          ) : t.official ? (
             t.official.matches ? (
               <span className="ok">Matches FPL ({t.official.points})</span>
             ) : (
@@ -106,8 +126,8 @@ export function ScoreFacts({ view }: { view: MatchupView }) {
   return (
     <section className="panel" aria-label="How the score is built">
       <h2>How the score is built</h2>
-      <SideFacts side={m.me} label="You" cls="me" />
-      <SideFacts side={m.them} label="Opp" cls="them" />
+      <SideFacts side={m.me} label="You" cls="me" finished={view.event.finished} />
+      <SideFacts side={m.them} label="Opp" cls="them" finished={view.event.finished} />
       <p className="small muted">
         Score = players on the pitch (after autosubs) + captain bonus − hits.
         Points before hits are checked against FPL&apos;s own total.

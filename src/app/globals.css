@@ -150,3 +150,13 @@ details.explain ul { margin: 4px 0 0; padding-left: 16px; font-size: 12px; color
 .form-row { display: flex; gap: 8px; }
 .form-row input { flex: 1; padding: 8px 10px; border: 1px solid var(--line); border-radius: 6px; }
 .btn { padding: 8px 14px; border-radius: 6px; border: 0; background: var(--ink); color: #fff; cursor: pointer; }
+
+/* ---------- live ---------- */
+.up { color: var(--good); font-size: 10px; }
+.down { color: var(--bad); font-size: 10px; }
+.fixture-list .left { display: block; font-size: 11px; font-weight: 400; color: var(--faint); }
+.badge.prov { background: #fff; color: #92400e; border: 1px dashed #d97706; }
+.badge.pending { background: #fff; color: var(--muted); border: 1px dashed var(--faint); }
+.hero .toplay { font-size: 13px; color: var(--muted); }
+.refresh { display: flex; align-items: center; gap: 8px; }
+.refresh button { background: transparent; color: #cbd5e1; border: 1px solid #3a3e46; border-radius: 6px; padding: 3px 8px; cursor: pointer; }

@@ -14,9 +14,14 @@ import {
   type H2HMatch,
   type StandingRow,
 } from "./fpl/parse";
+import { provisionalBonus } from "./fpl/bonus";
+import { liveTable, modeFor, type LiveMatch, type TableRow } from "./table";
+export { modeFor };
+export type { LiveMatch, TableRow };
 import { groupMatchup, scoreTeam, type MatchupGroups, type ScoredTeam } from "./fpl/score";
 
-export type Mode = "prep" | "live" | "review";
+import type { Mode } from "./table";
+export type { Mode };
 
 export interface Side {
   entryId: number;
@@ -33,7 +38,10 @@ export interface MatchupView {
   event: GameEvent;
   autoMode: Mode;
   standings: StandingRow[];
-  matches: H2HMatch[];
+  /** Standings with this gameweek's live results added, when they are not in FPL's table yet. */
+  table: TableRow[];
+  tableIsLive: boolean;
+  matches: LiveMatch[];
   /** null when no entry chosen yet, or entry has a bye/average this week. */
   matchup: {
     matchId: number;
@@ -48,10 +56,19 @@ export interface MatchupView {
 
 export class ViewError extends Error {}
 
-export function modeFor(ev: GameEvent, now = Date.now()): Mode {
-  if (now < Date.parse(ev.deadline)) return "prep";
-  if (ev.finished) return "review";
-  return "live";
+const playersLeft = (t: ScoredTeam | undefined) => (t ? t.toPlay + t.playing : 0);
+
+async function mapLimit<T, R>(items: T[], limit: number, fn: (x: T) => Promise<R>): Promise<R[]> {
+  const out: R[] = new Array(items.length);
+  let i = 0;
+  const worker = async () => {
+    while (i < items.length) {
+      const k = i++;
+      out[k] = await fn(items[k]);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
+  return out;
 }
 
 // bootstrap-static is ~2.4 MB, over Next's 2 MB fetch-cache limit, so fetch it
@@ -122,47 +139,64 @@ export async function loadMatchup(leagueId: number, gw: number, entryId: number 
       event,
       autoMode,
       standings: standings.rows,
-      matches,
+      table: [],
+      tableIsLive: false,
+      matches: [],
       matchup: null,
       meMissing: null,
       notes,
       fetchedAt: new Date().toISOString(),
     };
 
-    if (entryId === null) return { ...base, meMissing: "noEntry" };
-    if (!standings.rows.some((r) => r.entryId === entryId)) return { ...base, meMissing: "notInLeague" };
+    // Picks only become public once the deadline passes. In live/review weeks,
+    // score every team so all matches and the table use true live scores.
+    const scored = new Map<number, ScoredTeam>();
+    if (autoMode !== "prep") {
+      const picksTtl = event.finished ? TTL.picksFinished : TTL.picksLive;
+      const liveRaw = await fplGet(`/event/${gw}/live/`, event.finished ? TTL.picksFinished : TTL.live);
+      const live = liveRaw ? parseLive(liveRaw) : new Map();
+      const prov = provisionalBonus(fixtures);
+      const ids = [...new Set(matches.flatMap((x) => [x.entry1.id, x.entry2.id]).filter((x): x is number => x !== null))];
+      const picks = await mapLimit(ids, 4, (id) => fplGet(`/entry/${id}/event/${gw}/picks/`, picksTtl));
+      ids.forEach((id, i) => {
+        const raw = picks[i];
+        if (raw) scored.set(id, scoreTeam(parsePicks(raw), live, fixtures, boot, prov));
+      });
+    }
+
+    const liveMatches: LiveMatch[] = matches.map((x) => ({
+      ...x,
+      live1: x.entry1.id !== null ? scored.get(x.entry1.id)?.netPoints ?? x.entry1.points : x.entry1.points,
+      live2: x.entry2.id !== null ? scored.get(x.entry2.id)?.netPoints ?? x.entry2.points : x.entry2.points,
+      toPlay1: x.entry1.id !== null ? playersLeft(scored.get(x.entry1.id)) : 0,
+      toPlay2: x.entry2.id !== null ? playersLeft(scored.get(x.entry2.id)) : 0,
+    }));
+    const { table, tableIsLive } = liveTable(standings.rows, liveMatches, gw, standings.startEvent, autoMode);
+    const withLive = { ...base, matches: liveMatches, table, tableIsLive };
+
+    if (entryId === null) return { ...withLive, meMissing: "noEntry" };
+    if (!standings.rows.some((r) => r.entryId === entryId)) return { ...withLive, meMissing: "notInLeague" };
 
     const m = matches.find((x) => x.entry1.id === entryId || x.entry2.id === entryId);
     if (!m) {
       notes.push("No matchup found for this team in this gameweek.");
-      return base;
+      return withLive;
     }
     const [mine, theirs] = m.entry1.id === entryId ? [m.entry1, m.entry2] : [m.entry2, m.entry1];
     if (theirs.id === null) {
       notes.push("This week's opponent is the league average (odd number of teams). Not supported yet.");
-      return base;
+      return withLive;
     }
 
-    const me: Side = { entryId, teamName: mine.name, managerName: mine.player, team: null };
-    const them: Side = { entryId: theirs.id, teamName: theirs.name, managerName: theirs.player, team: null };
-
-    // Picks only become public once the deadline passes.
+    const me: Side = { entryId, teamName: mine.name, managerName: mine.player, team: scored.get(entryId) ?? null };
+    const them: Side = { entryId: theirs.id, teamName: theirs.name, managerName: theirs.player, team: scored.get(theirs.id) ?? null };
     if (autoMode !== "prep") {
-      const picksTtl = event.finished ? TTL.picksFinished : TTL.picksLive;
-      const [liveRaw, myRaw, theirRaw] = await Promise.all([
-        fplGet(`/event/${gw}/live/`, event.finished ? TTL.picksFinished : TTL.live),
-        fplGet(`/entry/${entryId}/event/${gw}/picks/`, picksTtl),
-        fplGet(`/entry/${theirs.id}/event/${gw}/picks/`, picksTtl),
-      ]);
-      const live = liveRaw ? parseLive(liveRaw) : new Map();
-      if (myRaw) me.team = scoreTeam(parsePicks(myRaw), live, fixtures, boot);
-      else notes.push(`${me.teamName} has no picks for gameweek ${gw}.`);
-      if (theirRaw) them.team = scoreTeam(parsePicks(theirRaw), live, fixtures, boot);
-      else notes.push(`${them.teamName} has no picks for gameweek ${gw}.`);
+      if (!me.team) notes.push(`${me.teamName} has no picks for gameweek ${gw}.`);
+      if (!them.team) notes.push(`${them.teamName} has no picks for gameweek ${gw}.`);
     }
 
     return {
-      ...base,
+      ...withLive,
       matchup: {
         matchId: m.id,
         me,
