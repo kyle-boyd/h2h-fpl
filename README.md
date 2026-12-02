@@ -23,7 +23,10 @@ Behind an HTTPS proxy (e.g. a sandbox), Node's fetch needs `NODE_USE_ENV_PROXY=1
       players still to play, pending autosubs. Checked: provisional bonus vs FPL's awarded bonus in 120/120 finished
       fixtures; live table replay of GW12 reproduces FPL's table exactly; all 72 GW1–12 match scores match FPL.
       Not yet checked against a real live gameweek.
-- [ ] Step 3: prep mode
+- [x] Step 3: prep mode. Likely XIs from last gameweek (or the pre-Free-Hit team), projected points
+      (last 5 finished gameweeks' points per game x games this week x chance of playing), captain + one transfer
+      what-if saved in localStorage, differential finder, opponent weak spots, league stakes, deep links to FPL.
+      Live mode also shows a projected final score.
 - [ ] Step 4: win chance, what-if
 - [ ] Step 5: review mode, season matrix
 

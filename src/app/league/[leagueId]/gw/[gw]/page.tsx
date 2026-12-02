@@ -4,6 +4,7 @@ import BiggestSwings from "@/components/BiggestSwings";
 import EntryPicker from "@/components/EntryPicker";
 import MatchupPanel from "@/components/MatchupPanel";
 import { LeagueColumn, ScoreFacts, SwitchTeamLink } from "@/components/SideColumns";
+import PrepView from "@/components/PrepView";
 import TopBar from "@/components/TopBar";
 import { loadMatchup, ViewError, type MatchupView } from "@/lib/matchup";
 import type { ModeParam } from "@/lib/urls";
@@ -84,21 +85,28 @@ export default async function Page({ params, searchParams }: { params: Params; s
           <LeagueColumn view={view} entry={entry} />
         </aside>
 
+        {mode === "prep" && view.prep && m ? (
+          <PrepView
+            prep={view.prep}
+            storageKey={`fpl-h2h:plan:${leagueId}:${gw}:${entry}`}
+            meName={m.me.teamName}
+            themName={m.them.teamName}
+            themManager={m.them.managerName}
+            gw={gw}
+            deadline={view.event.deadline}
+          />
+        ) : (
+        <>
         <div className="col-middle">
           {view.notes.map((n) => <p key={n} className="notice">{n}</p>)}
 
-          {mode === "prep" ? (
+          {mode === "prep" && view.prep && m ? null : mode === "prep" ? (
             <section className="panel">
               <h2>Prep</h2>
-              {m && (
-                <p>
-                  GW {gw}: <strong style={{ color: "var(--me)" }}>{m.me.teamName}</strong> (you) vs{" "}
-                  <strong style={{ color: "var(--them)" }}>{m.them.teamName}</strong> (opponent, {m.them.managerName}).
-                </p>
-              )}
               <p className="muted">
-                The prep view (likely XIs, projected gap, differential finder) is step 3 and is not built yet.
-                Picks for this gameweek become public after the deadline.
+                {view.autoMode === "prep"
+                  ? "No matchup found to prepare for."
+                  : "Prep is only available before the deadline, when picks are still hidden. Switch to Live or Review."}
               </p>
             </section>
           ) : hasPicks ? (
@@ -124,9 +132,11 @@ export default async function Page({ params, searchParams }: { params: Params; s
               <ScoreFacts view={view} />
             </>
           ) : (
-            <section className="panel"><h2>Differential finder</h2><p className="muted small">Arrives in step 3.</p></section>
+            <section className="panel"><h2>Differential finder</h2><p className="muted small">Available in prep mode, before the deadline.</p></section>
           )}
         </aside>
+        </>
+        )}
       </main>
     </>
   );

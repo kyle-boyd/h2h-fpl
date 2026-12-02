@@ -60,6 +60,7 @@ export interface Player {
   pointsPerGame: number;
   status: string; // a = available, d = doubtful, i = injured, s = suspended, u = unavailable
   chanceThisRound: number | null;
+  chanceNextRound: number | null;
   news: string;
   selectedByPercent: number;
   nowCost: number;
@@ -98,6 +99,7 @@ export function parseBootstrap(raw: unknown): Bootstrap {
     pointsPerGame: optNum(e, "points_per_game", 0)!,
     status: optStr(e, "status", "a"),
     chanceThisRound: optNum(e, "chance_of_playing_this_round"),
+    chanceNextRound: optNum(e, "chance_of_playing_next_round"),
     news: optStr(e, "news"),
     selectedByPercent: optNum(e, "selected_by_percent", 0)!,
     nowCost: optNum(e, "now_cost", 0)!,

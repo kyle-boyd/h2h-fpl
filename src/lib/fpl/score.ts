@@ -99,8 +99,21 @@ export function scoreTeam(
     const teamId = pl?.teamId ?? -1;
     const fx = teamFixtures(teamId, gwFixtures);
     const lv = live.get(p.playerId);
+    // Bonus we compute from BPS (FPL hasn't put any in yet) is added to points.
     const prov = [...(provBonus.get(p.playerId)?.values() ?? [])].reduce((a, b) => a + b, 0);
-    const explain = (lv?.explain ?? []).flatMap((x) => x.stats);
+    // Bonus FPL already includes live, for a fixture it hasn't marked finished, is
+    // provisional too: it is in the points but can still change.
+    const unconfirmed = new Set(fx.filter((f) => !f.finished).map((f) => f.id));
+    let liveProv = 0;
+    const explain = (lv?.explain ?? []).flatMap((x) =>
+      x.stats.map((s) => {
+        if (s.identifier === "bonus" && unconfirmed.has(x.fixtureId)) {
+          liveProv += s.points;
+          return { ...s, identifier: "bonus_provisional" };
+        }
+        return s;
+      }),
+    );
     if (prov > 0) explain.push({ identifier: "bonus_provisional", points: prov, value: prov });
     return {
       playerId: p.playerId,
@@ -131,7 +144,7 @@ export function scoreTeam(
       }),
       explain,
       subPending: false,
-      provisionalBonus: prov,
+      provisionalBonus: prov + liveProv,
     };
   });
 

@@ -42,6 +42,11 @@ export default function MatchupPanel({ view, finished }: { view: MatchupView; fi
             <span className="muted">{m.me.managerName}</span>
             <span className="score num">{me.netPoints}</span>
             {!finished && <span className="toplay">{toPlayText(me)}</span>}
+            {!finished && view.projectedFinal && view.projectedFinal.me !== me.netPoints && (
+              <span className="projected num" title="Current points plus each remaining player's average over the last 5 gameweeks">
+                Projected final ≈ {view.projectedFinal.me}
+              </span>
+            )}
             <span className="extra">
               {me.transferCost > 0 && <>Hit −{me.transferCost} · </>}
               {me.chip && <span className="badge chip">{chipName(me.chip)}</span>}
@@ -50,6 +55,12 @@ export default function MatchupPanel({ view, finished }: { view: MatchupView; fi
           <div className="mid">
             <div className="result">{result}</div>
             <div className="gap num">{diff === 0 ? "Level on points" : `by ${Math.abs(diff)}`}</div>
+            {!finished && view.projectedFinal && (view.projectedFinal.me !== me.netPoints || view.projectedFinal.them !== them.netPoints) && (
+              <div className="projected">
+                Projected: {view.projectedFinal.me > view.projectedFinal.them ? "you win" : view.projectedFinal.me < view.projectedFinal.them ? "you lose" : "draw"} by{" "}
+                {Math.abs(view.projectedFinal.me - view.projectedFinal.them)}
+              </div>
+            )}
           </div>
           <div className="side them">
             <span className="tag them">Opponent</span>
@@ -57,6 +68,11 @@ export default function MatchupPanel({ view, finished }: { view: MatchupView; fi
             <span className="muted">{m.them.managerName}</span>
             <span className="score num">{them.netPoints}</span>
             {!finished && <span className="toplay">{toPlayText(them)}</span>}
+            {!finished && view.projectedFinal && view.projectedFinal.them !== them.netPoints && (
+              <span className="projected num" title="Current points plus each remaining player's average over the last 5 gameweeks">
+                Projected final ≈ {view.projectedFinal.them}
+              </span>
+            )}
             <span className="extra">
               {them.chip && <span className="badge chip">{chipName(them.chip)}</span>}
               {them.transferCost > 0 && <> · Hit −{them.transferCost}</>}

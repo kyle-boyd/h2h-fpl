@@ -61,3 +61,27 @@ export function modeFor(ev: GameEvent, now = Date.now()): Mode {
   return "live";
 }
 
+
+export interface Stake {
+  result: "W" | "D" | "L";
+  points: number;
+  bestRank: number; // if every other match goes your way
+  worstRank: number; // if every other match goes against you
+}
+
+/** What a win, draw or loss does to your league position, given everyone else's possible results. */
+export function leagueStakes(rows: StandingRow[], me: number, them: number): Stake[] {
+  const mine = rows.find((r) => r.entryId === me);
+  if (!mine) return [];
+  const others = rows.filter((r) => r.entryId !== me);
+  return (["W", "D", "L"] as const).map((result) => {
+    const points = mine.points + (result === "W" ? 3 : result === "D" ? 1 : 0);
+    const oppGain = result === "W" ? 0 : result === "D" ? 1 : 3;
+    const gainBest = (r: StandingRow) => (r.entryId === them ? oppGain : 0);
+    const gainWorst = (r: StandingRow) => (r.entryId === them ? oppGain : 3);
+    // Ties go to points scored, which is unknown in advance: best case wins ties, worst case loses them.
+    const bestRank = 1 + others.filter((r) => r.points + gainBest(r) > points).length;
+    const worstRank = 1 + others.filter((r) => r.points + gainWorst(r) >= points).length;
+    return { result, points, bestRank, worstRank };
+  });
+}
