@@ -15,7 +15,7 @@ import {
   type StandingRow,
 } from "./fpl/parse";
 import { provisionalBonus } from "./fpl/bonus";
-import { availability, perFixture, remainingProjection, type BasePick, type Histories, type PlayerProj } from "./fpl/project";
+import { availability, blendedPerFixture, remainingProjection, type BasePick, type Histories, type PlayerProj } from "./fpl/project";
 import { leagueStakes, liveTable, modeFor, type Stake, type LiveMatch, type TableRow } from "./table";
 export { modeFor };
 export type { LiveMatch, TableRow };
@@ -79,29 +79,54 @@ export interface PrepData {
 }
 
 /** Last 5 finished gameweeks before `gw`: points and fixtures per player. Immutable, cached a day. */
-async function loadHistories(gw: number, events: GameEvent[]): Promise<{ hist: Histories; gws: number[] }> {
-  const gws = events.filter((e) => e.finished && e.id < gw).map((e) => e.id).slice(-5);
-  const hist = await unstable_cache(
+/** One finished gameweek: [points, fixtures] per player. Immutable, cached a day per gameweek. */
+const loadGwSummary = (id: number) =>
+  unstable_cache(
     async () => {
-      const out: Histories = {};
-      for (const id of gws) {
-        const raw = await fplGet(`/event/${id}/live/`, TTL.picksFinished);
-        if (!raw) continue;
-        for (const p of parseLive(raw).values()) {
-          const h = (out[p.id] ??= { points: 0, fixtures: 0 });
-          h.points += p.totalPoints;
-          h.fixtures += p.explain.length;
-        }
-      }
+      const raw = await fplGet(`/event/${id}/live/`, 0);
+      const out: Record<number, [number, number]> = {};
+      if (raw) for (const p of parseLive(raw).values()) out[p.id] = [p.totalPoints, p.explain.length];
       return out;
     },
-    ["fpl-history5", gws.join(",")],
+    ["fpl-gw-summary", String(id)],
     { revalidate: TTL.picksFinished },
   )();
-  return { hist, gws };
+
+/**
+ * Points and fixtures per player over the last 5 finished gameweeks before `gw`
+ * (recent) and over every finished gameweek before it (season).
+ */
+async function loadHistories(
+  gw: number,
+  events: GameEvent[],
+): Promise<{ recent: Histories; season: Histories; gws: number[] }> {
+  const all = events.filter((e) => e.finished && e.id < gw).map((e) => e.id);
+  const gws = all.slice(-5);
+  const summaries = await mapLimit(all, 4, loadGwSummary);
+  const recent: Histories = {};
+  const season: Histories = {};
+  summaries.forEach((sum, i) => {
+    const isRecent = gws.includes(all[i]);
+    for (const [id, [pts, fx]] of Object.entries(sum)) {
+      const s = (season[Number(id)] ??= { points: 0, fixtures: 0 });
+      s.points += pts;
+      s.fixtures += fx;
+      if (isRecent) {
+        const r = (recent[Number(id)] ??= { points: 0, fixtures: 0 });
+        r.points += pts;
+        r.fixtures += fx;
+      }
+    }
+  });
+  return { recent, season, gws };
 }
 
-function playerProjections(boot: Bootstrap, hist: Histories, fixtures: Fixture[], mode: Mode): PlayerProj[] {
+function playerProjections(
+  boot: Bootstrap,
+  hist: { recent: Histories; season: Histories },
+  fixtures: Fixture[],
+  mode: Mode,
+): PlayerProj[] {
   const out: PlayerProj[] = [];
   for (const p of boot.players.values()) {
     const fx = fixtures
@@ -114,7 +139,7 @@ function playerProjections(boot: Bootstrap, hist: Histories, fixtures: Fixture[]
           difficulty: home ? f.homeDifficulty : f.awayDifficulty,
         };
       });
-    const pf = perFixture(hist, p.id);
+    const pf = blendedPerFixture(hist.recent, hist.season, p.id);
     const avail = availability(p.status, mode === "prep" ? p.chanceNextRound : p.chanceThisRound);
     out.push({
       id: p.id,
@@ -273,8 +298,10 @@ export async function loadMatchup(leagueId: number, gw: number, entryId: number 
     }));
     // Projections (last-5 average) for prep, and for live "projected final".
     const needProj = autoMode === "prep" || (autoMode === "live" && entryId !== null);
-    const { hist, gws } = needProj ? await loadHistories(gw, boot.events) : { hist: {} as Histories, gws: [] };
-    const projPlayers = needProj ? playerProjections(boot, hist, fixtures, autoMode) : [];
+    const { recent, season, gws } = needProj
+      ? await loadHistories(gw, boot.events)
+      : { recent: {} as Histories, season: {} as Histories, gws: [] };
+    const projPlayers = needProj ? playerProjections(boot, { recent, season }, fixtures, autoMode) : [];
 
     const { table, tableIsLive } = liveTable(standings.rows, liveMatches, gw, standings.startEvent, autoMode);
     const withLive = { ...base, matches: liveMatches, table, tableIsLive };

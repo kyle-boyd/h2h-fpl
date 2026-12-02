@@ -1,6 +1,6 @@
-// Simple projection model (v1, deliberately not fancy):
-//   points per fixture = player's points over the last 5 finished gameweeks
-//                        / fixtures their team played in those gameweeks
+// Simple projection model (stopgap until the component model lands):
+//   points per fixture = 50% last 5 finished gameweeks + 50% season so far,
+//                        each as points / fixtures their team played
 //   projected points   = points per fixture x fixtures this gameweek x chance of playing
 // Pure module: runs on the server and in the browser (prep what-ifs).
 
@@ -12,6 +12,18 @@ export type Histories = Record<number, { points: number; fixtures: number }>;
 export function perFixture(h: Histories, playerId: number): number {
   const x = h[playerId];
   return x && x.fixtures > 0 ? x.points / x.fixtures : 0;
+}
+
+/**
+ * Stopgap model: half recent form (last 5 finished gameweeks), half season.
+ * Both are points per team fixture, so missed games count as 0.
+ */
+export function blendedPerFixture(recent: Histories, season: Histories, playerId: number): number {
+  const r = recent[playerId];
+  const s = season[playerId];
+  if (!s || s.fixtures === 0) return perFixture(recent, playerId);
+  if (!r || r.fixtures === 0) return perFixture(season, playerId);
+  return 0.5 * perFixture(recent, playerId) + 0.5 * perFixture(season, playerId);
 }
 
 /** 0..1. FPL's chance of playing; injured/suspended/unavailable with no figure = 0. */

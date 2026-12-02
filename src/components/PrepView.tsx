@@ -183,9 +183,9 @@ export default function PrepView({
           </div>
           <p className="notice small" style={{ marginTop: 12, marginBottom: 0 }}>
             <strong>Likely, not locked.</strong> Both teams are last gameweek&apos;s picks; transfers and captain changes made
-            since are not public until the deadline. Projection = average points per game over GW{" "}
-            {prep.windowGws.length ? `${prep.windowGws[0]}–${prep.windowGws[prep.windowGws.length - 1]}` : "—"}, times games this
-            week, times chance of playing. Treat gaps under ~10 as a coin flip.
+            since are not public until the deadline. Projection = points per game, half from GW{" "}
+            {prep.windowGws.length ? `${prep.windowGws[0]}–${prep.windowGws[prep.windowGws.length - 1]}` : "—"} and half from the
+            whole season, times games this week, times chance of playing. Treat gaps under ~10 as a coin flip.
             {prep.them.note && <> {prep.them.note}</>}
           </p>
         </section>
