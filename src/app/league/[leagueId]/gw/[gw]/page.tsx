@@ -5,6 +5,7 @@ import EntryPicker from "@/components/EntryPicker";
 import MatchupPanel from "@/components/MatchupPanel";
 import { LeagueColumn, ScoreFacts, SwitchTeamLink } from "@/components/SideColumns";
 import PrepView from "@/components/PrepView";
+import ReviewSummary from "@/components/ReviewSummary";
 import TopBar from "@/components/TopBar";
 import { loadMatchup, ViewError, type MatchupView } from "@/lib/matchup";
 import type { ModeParam } from "@/lib/urls";
@@ -126,8 +127,12 @@ export default async function Page({ params, searchParams }: { params: Params; s
         </div>
 
         <aside className="col-right">
+          {mode === "review" && !view.event.finished && (
+            <section className="panel"><h2>Review</h2><p className="muted small">The review appears once every match in this gameweek is finished.</p></section>
+          )}
           {mode !== "prep" && hasPicks ? (
             <>
+              {mode === "review" && view.event.finished && <ReviewSummary view={view} />}
               <BiggestSwings view={view} live={view.autoMode === "live"} />
               <ScoreFacts view={view} />
             </>

@@ -72,7 +72,9 @@ const r3 = (x: number) => Math.round(x * 1000) / 1000;
 export function playerProjections(boot: Bootstrap, model: ModelState, fixtures: Fixture[], mode: "prep" | "live" | "review"): PlayerProj[] {
   const out: PlayerProj[] = [];
   for (const p of boot.players.values()) {
-    const avail = availability(p.status, mode === "prep" ? p.chanceNextRound : p.chanceThisRound);
+    // Review: today's injury flags say nothing about a past week, so assume available
+    // (the minutes model already reflects who was starting then).
+    const avail = mode === "review" ? 1 : availability(p.status, mode === "prep" ? p.chanceNextRound : p.chanceThisRound);
     const fx = fixtures.filter((f) => f.homeTeam === p.teamId || f.awayTeam === p.teamId);
     let proj = 0;
     const outlooks: PlayerProj["outlooks"] = [];
@@ -166,6 +168,38 @@ export function liveSimTeam(
       }
       return { id: p.playerId, pos: p.position, current: p.points, playedAlready: p.minutes > 0, remaining };
     }),
+    captainId: team.picks.find((p) => p.pickedCaptain)?.playerId ?? null,
+    viceId: team.picks.find((p) => p.pickedVice)?.playerId ?? null,
+    captainMult: team.chip === "3xc" ? 3 : 2,
+    benchBoost: team.chip === "bboost",
+    hits: team.transferCost,
+    minPlay: boot.minPlay,
+  };
+}
+
+/**
+ * Review: the team as it stood at the deadline, as a simulation input with every
+ * fixture still to play. FPL returns finished-week picks with autosubs already
+ * swapped in, so swap them back to the original slots first.
+ */
+export function kickoffSimTeam(team: ScoredTeam, projById: Map<number, PlayerProj>, boot: Bootstrap): SimTeam {
+  const slot = new Map(team.picks.map((p) => [p.playerId, p.slot]));
+  for (const s of team.autoSubs) {
+    const a = slot.get(s.in), b = slot.get(s.out);
+    if (a !== undefined && b !== undefined && a < b) {
+      slot.set(s.in, b);
+      slot.set(s.out, a);
+    }
+  }
+  const ordered = [...team.picks].sort((x, y) => slot.get(x.playerId)! - slot.get(y.playerId)!);
+  return {
+    players: ordered.map((p) => ({
+      id: p.playerId,
+      pos: p.position,
+      current: 0,
+      playedAlready: false,
+      remaining: (projById.get(p.playerId)?.outlooks ?? []).map((ol) => ({ kind: "full" as const, key: ol.key, o: ol.o })),
+    })),
     captainId: team.picks.find((p) => p.pickedCaptain)?.playerId ?? null,
     viceId: team.picks.find((p) => p.pickedVice)?.playerId ?? null,
     captainMult: team.chip === "3xc" ? 3 : 2,

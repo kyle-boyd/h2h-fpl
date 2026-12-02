@@ -17,3 +17,7 @@ export function readStorage(key: string): string | null {
 export function writeStorage(key: string, value: string) {
   try { window.localStorage.setItem(key, value); } catch { /* private mode etc. */ }
 }
+
+export function seasonHref(leagueId: number, entry?: number | null) {
+  return `/league/${leagueId}/season${entry ? `?entry=${entry}` : ""}`;
+}

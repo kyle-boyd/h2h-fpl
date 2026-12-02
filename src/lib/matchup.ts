@@ -17,7 +17,8 @@ import {
 import { provisionalBonus } from "./fpl/bonus";
 import { type BasePick, type PlayerProj } from "./fpl/project";
 import { simulateTeams, winChance } from "./fpl/sim";
-import { liveSimTeam, loadModel, playerProjections } from "./projections";
+import { kickoffSimTeam, liveSimTeam, loadModel, playerProjections } from "./projections";
+import { allPlay } from "./review";
 import { leagueStakes, liveTable, modeFor, type Stake, type LiveMatch, type TableRow } from "./table";
 export { modeFor };
 export type { LiveMatch, TableRow };
@@ -57,6 +58,16 @@ export interface MatchupView {
     me: { mean: number; p10: number; p90: number };
     them: { mean: number; p10: number; p90: number };
     winChance: number;
+  } | null;
+  /** Review: projection at the deadline with the teams actually picked, vs what happened. */
+  review: {
+    kickoff: { me: { mean: number; p10: number; p90: number }; them: { mean: number; p10: number; p90: number }; winChance: number } | null;
+    /** Your score against every other team's this week. */
+    allPlay: { beat: number; drew: number; lost: number; of: number };
+    /** Expected points per player at the deadline (both sides' picks). */
+    expected: Record<number, number>;
+    /** How many earlier gameweeks the projection learned from. */
+    basedOnGws: number;
   } | null;
   /** Prep mode data (likely XIs from last gameweek). */
   prep: PrepData | null;
@@ -150,7 +161,7 @@ const cachedBootstrap = (ttl: number) =>
     revalidate: ttl,
   })();
 
-async function loadBootstrap(): Promise<Bootstrap> {
+export async function loadBootstrap(): Promise<Bootstrap> {
   const boot = parseBootstrap(await cachedBootstrap(TTL.static));
   // Refresh more often in the 24h before a deadline (prices, injury news).
   const next = boot.events.find((e) => e.isNext);
@@ -193,6 +204,7 @@ export async function loadMatchup(leagueId: number, gw: number, entryId: number 
       matches: [],
       matchup: null,
       projectedFinal: null,
+      review: null,
       prep: null,
       meMissing: null,
       notes,
@@ -225,8 +237,8 @@ export async function loadMatchup(leagueId: number, gw: number, entryId: number 
       toPlay2: x.entry2.id !== null ? playersLeft(scored.get(x.entry2.id)) : 0,
       underway: [x.entry1.id, x.entry2.id].some((id) => id !== null && hasStarted(scored.get(id))),
     }));
-    // Projections (last-5 average) for prep, and for live "projected final".
-    const needProj = autoMode === "prep" || (autoMode === "live" && entryId !== null);
+    // Model projections: prep, live "projected final", and the review luck check.
+    const needProj = autoMode === "prep" || entryId !== null;
     const { model, gws } = needProj ? await loadModel(gw, boot.events, boot) : { model: null, gws: [] as number[] };
     const projPlayers = model ? playerProjections(boot, model, fixtures, autoMode) : [];
 
@@ -270,6 +282,25 @@ export async function loadMatchup(leagueId: number, gw: number, entryId: number 
       projectedFinal = { me: sum(a), them: sum(b), winChance: Math.round(winChance(a, b) * 100) / 100 };
     }
 
+    let review: MatchupView["review"] = null;
+    if (autoMode === "review" && me.team && them.team) {
+      const byId = new Map(projPlayers.map((p) => [p.id, p]));
+      const [a, b] = simulateTeams([kickoffSimTeam(me.team, byId, boot), kickoffSimTeam(them.team, byId, boot)], 4000, gw);
+      const sum = (x: { mean: number; p10: number; p90: number }) => ({ mean: Math.round(x.mean), p10: Math.round(x.p10), p90: Math.round(x.p90) });
+      const expected: Record<number, number> = {};
+      if (gws.length) for (const p of [...me.team.picks, ...them.team.picks]) expected[p.playerId] = byId.get(p.playerId)?.proj ?? 0;
+      const others = liveMatches.flatMap((x) => [
+        x.entry1.id !== entryId && x.entry1.id !== null ? x.live1 : null,
+        x.entry2.id !== entryId && x.entry2.id !== null ? x.live2 : null,
+      ]).filter((x): x is number => x !== null);
+      review = {
+        kickoff: gws.length ? { me: sum(a), them: sum(b), winChance: Math.round(winChance(a, b) * 100) / 100 } : null,
+        allPlay: allPlay(me.team.netPoints, others),
+        expected,
+        basedOnGws: gws.length,
+      };
+    }
+
     let prep: PrepData | null = null;
     if (autoMode === "prep") {
       const [meBase, themBase] = await Promise.all([likelyBase(entryId, gw), likelyBase(theirs.id, gw)]);
@@ -286,6 +317,7 @@ export async function loadMatchup(leagueId: number, gw: number, entryId: number 
     return {
       ...withLive,
       projectedFinal,
+      review,
       prep,
       matchup: {
         matchId: m.id,

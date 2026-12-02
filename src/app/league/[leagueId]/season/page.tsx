@@ -1,0 +1,172 @@
+import type { Metadata } from "next";
+import Link from "next/link";
+import { notFound } from "next/navigation";
+import SavedEntryRedirect from "@/components/SavedEntryRedirect";
+import { loadSeason, type SeasonRow } from "@/lib/season";
+import { ViewError } from "@/lib/matchup";
+import { viewHref } from "@/lib/urls";
+
+export const dynamic = "force-dynamic";
+export const metadata: Metadata = { title: "Season · H2H" };
+
+type Params = Promise<{ leagueId: string }>;
+type Search = Promise<Record<string, string | string[] | undefined>>;
+
+const signed1 = (n: number) => (n > 0.05 ? `+${n.toFixed(1)}` : n < -0.05 ? `−${Math.abs(n).toFixed(1)}` : "0.0");
+const ordinal = (n: number) => `${n}${n % 10 === 1 && n !== 11 ? "st" : n % 10 === 2 && n !== 12 ? "nd" : n % 10 === 3 && n !== 13 ? "rd" : "th"}`;
+const RESULT_WORD = { W: "Won", D: "Drew", L: "Lost" } as const;
+
+export default async function SeasonPage({ params, searchParams }: { params: Params; searchParams: Search }) {
+  const { leagueId: raw } = await params;
+  const sp = await searchParams;
+  if (!/^\d+$/.test(raw)) notFound();
+  const leagueId = Number(raw);
+  const entryRaw = typeof sp.entry === "string" && /^\d+$/.test(sp.entry) ? Number(sp.entry) : null;
+
+  let view;
+  try {
+    view = await loadSeason(leagueId);
+  } catch (e) {
+    const msg = e instanceof ViewError ? e.message : "Something went wrong loading this page.";
+    if (!(e instanceof ViewError)) console.error(e);
+    return <div className="error" role="alert"><strong>Could not load the season.</strong><p>{msg}</p></div>;
+  }
+  const me = entryRaw !== null ? view.rows.find((r) => r.entryId === entryRaw) ?? null : null;
+  const entry = me?.entryId ?? null;
+  const n = view.rows.length;
+
+  return (
+    <>
+      <header className="topbar">
+        <Link className="league" href={viewHref(leagueId, view.latestGw, { entry })}>{view.leagueName}</Link>
+        <nav className="modes" aria-label="View">
+          <Link href={viewHref(leagueId, view.latestGw, { entry })}>Matchup</Link>
+          <Link href="#" aria-current="true">Season</Link>
+        </nav>
+        <div className="status">
+          {view.gws.length ? `GW ${view.gws[0]}–${view.gws.at(-1)}` : "No finished gameweeks yet"}
+          {view.liveGw && ` · GW ${view.liveGw} in progress`}
+        </div>
+      </header>
+      {entryRaw === null && <SavedEntryRedirect leagueId={leagueId} validIds={view.rows.map((r) => r.entryId)} />}
+
+      <main className="season">
+        {view.warnings.map((w) => <p key={w} className="notice">{w}</p>)}
+
+        {me ? (
+          <MySeason me={me} gws={view.gws} leagueId={leagueId} n={n} />
+        ) : (
+          <p className="notice">Pick your team on any <Link href={viewHref(leagueId, view.latestGw)}>matchup page</Link> to see your own season here.</p>
+        )}
+
+        <section className="panel" aria-label="Every team, every gameweek">
+          <h2>Every team, every gameweek</h2>
+          <div className="matrix-wrap">
+            <table className="matrix">
+              <thead>
+                <tr>
+                  <th className="team">Team</th>
+                  {view.gws.map((gw) => (
+                    <th key={gw} className="gw"><Link href={viewHref(leagueId, gw, { entry })}>{gw}</Link></th>
+                  ))}
+                  <th title="Won-drawn-lost">W-D-L</th>
+                  <th title="League points">Pts</th>
+                  <th title="Points scored">For</th>
+                  <th title="Wins expected from your scores if you had played every team each week">Exp W</th>
+                  <th title="Actual wins (draws half) minus expected wins. Positive = lucky with opponents.">Luck</th>
+                </tr>
+              </thead>
+              <tbody>
+                {view.rows.map((r) => (
+                  <tr key={r.entryId} className={r.entryId === entry ? "me" : undefined}>
+                    <th className="team" scope="row" title={r.player}>
+                      <span className="num muted">{r.rank}</span> {r.name}
+                    </th>
+                    {view.gws.map((gw) => {
+                      const c = r.cells.get(gw);
+                      if (!c) return <td key={gw} className="cell none">–</td>;
+                      return (
+                        <td key={gw} className={`cell ${c.result}`}>
+                          <Link
+                            href={viewHref(leagueId, gw, { entry: r.entryId, mode: "review" })}
+                            title={`GW ${gw}: ${RESULT_WORD[c.result]} ${c.pf}–${c.pa} v ${c.oppName}. ${ordinal(c.weekRank)} highest score of ${n}. ${ordinal(c.position)} after this week.`}
+                          >
+                            <span className="res">{c.result}</span>
+                            <span className="pts num">{c.pf}</span>
+                          </Link>
+                        </td>
+                      );
+                    })}
+                    <td className="num">{r.won}-{r.drawn}-{r.lost}</td>
+                    <td className="num"><strong>{r.points}</strong></td>
+                    <td className="num">{r.pointsFor}</td>
+                    <td className="num">{r.expectedWins.toFixed(1)}</td>
+                    <td className={`num ${r.luck > 0.5 ? "lucky" : r.luck < -0.5 ? "unlucky" : ""}`}>{signed1(r.luck)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <p className="small muted">
+            Each cell: result and points scored. Click a cell for that matchup. Sorted by FPL&apos;s current table.
+            <strong> Luck</strong> compares real wins with how often your score would have beaten a random team in the league that week.
+          </p>
+        </section>
+      </main>
+    </>
+  );
+}
+
+function MySeason({ me, gws, leagueId, n }: { me: SeasonRow; gws: number[]; leagueId: number; n: number }) {
+  const played = me.won + me.drawn + me.lost;
+  const luckText =
+    Math.abs(me.luck) < 0.5
+      ? "Your record is about what your scores deserve."
+      : me.luck > 0
+        ? `You have about ${me.luck.toFixed(1)} more wins than your scores deserve: lucky with opponents.`
+        : `You have about ${Math.abs(me.luck).toFixed(1)} fewer wins than your scores deserve: unlucky with opponents.`;
+  const avgFor = played ? Math.round(me.pointsFor / played) : 0;
+  const avgAgainst = played ? Math.round(me.pointsAgainst / played) : 0;
+  return (
+    <section className="panel" aria-label="Your season">
+      <h2>Your season · {me.name}</h2>
+      <p className="season-summary">
+        <strong className="num">{me.won}-{me.drawn}-{me.lost}</strong>, {ordinal(me.rank)} of {n}. Average{" "}
+        <span className="num">{avgFor}</span> scored, <span className="num">{avgAgainst}</span> against. {luckText}
+      </p>
+      <div className="matrix-wrap">
+        <table className="tbl my-season">
+          <thead>
+            <tr>
+              <th>GW</th><th className="name">Opponent</th><th>Score</th><th>Result</th>
+              <th title="Where your score ranked in the league that week">Week rank</th>
+              <th title="League position after that gameweek">Position</th><th />
+            </tr>
+          </thead>
+          <tbody>
+            {[...gws].reverse().map((gw) => {
+              const c = me.cells.get(gw);
+              if (!c) return null;
+              const prev = me.cells.get(gw - 1)?.position;
+              const move = prev ? prev - c.position : 0;
+              return (
+                <tr key={gw}>
+                  <td className="num">{gw}</td>
+                  <td className="name">{c.oppName}</td>
+                  <td className="num">{c.pf}–{c.pa}</td>
+                  <td><span className={`res-pill ${c.result}`}>{RESULT_WORD[c.result]}</span></td>
+                  <td className="num">{ordinal(c.weekRank)}</td>
+                  <td className="num">
+                    {ordinal(c.position)}
+                    {move !== 0 && <span className={move > 0 ? "up" : "down"} aria-label={move > 0 ? `up ${move}` : `down ${-move}`}> {move > 0 ? "▲" : "▼"}</span>}
+                  </td>
+                  <td><Link href={viewHref(leagueId, gw, { entry: me.entryId, mode: "review" })}>Review</Link></td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  );
+}

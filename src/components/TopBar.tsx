@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, useTransition } from "react";
-import { viewHref, type ModeParam } from "@/lib/urls";
+import { seasonHref, viewHref, type ModeParam } from "@/lib/urls";
 
 interface Props {
   leagueId: number;
@@ -135,6 +135,8 @@ export default function TopBar({ leagueId, leagueName, gw, events, mode, autoMod
           </Link>
         ))}
       </nav>
+
+      <Link className="season-link" href={seasonHref(leagueId, entry)}>Season</Link>
 
       <div className="status">
         {autoMode === "prep" && (

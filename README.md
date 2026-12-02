@@ -26,7 +26,14 @@ Behind an HTTPS proxy (e.g. a sandbox), Node's fetch needs `NODE_USE_ENV_PROXY=1
 - [x] Step 3: prep mode. Likely XIs from last gameweek (or the pre-Free-Hit team), captain + one transfer
       what-if saved in localStorage, differential finder, opponent weak spots, league stakes, deep links to FPL.
 - [~] Step 4: win chance is done (simulation, below). What-if taps in live mode not started.
-- [ ] Step 5: review mode, season matrix
+- [x] Step 5: review mode and season page.
+      Review (finished gameweeks): what decided it in one line (the biggest factor in the winner's favour, and
+      whether it alone flipped the result), best and worst picks each side with expected points, and a luck check:
+      win chance at the deadline with the teams as actually picked (model trained on earlier weeks only) vs the result,
+      plus how many teams your score would have beaten that week.
+      Season (`/league/{id}/season?entry=`): your gameweek-by-gameweek results (score, week rank, league position),
+      and a teams x gameweeks matrix with W-D-L, expected wins from all-play and a luck column.
+      Computed W-D-L and points match FPL's table for all 12 teams.
 
 ## Projection model
 
@@ -54,6 +61,8 @@ Known simplification: a player on the pitch is assumed to stay on to full time.
 - `src/lib/fpl/score.ts`: pure scoring engine (autosubs, captaincy, chips, hits, shared/differential split)
 - `src/lib/fpl/model.ts`, `src/lib/fpl/sim.ts`: projection model and Monte Carlo simulation (pure)
 - `src/lib/projections.ts`: loads model inputs, builds live simulation teams
+- `src/lib/review.ts`: what decided a matchup, best/worst picks, all-play (pure)
+- `src/lib/season.ts`: season results matrix, positions over time, luck
 - `src/lib/matchup.ts`: joins the calls into one matchup view
 - `src/app/api/matchup`: JSON endpoint for client polling (step 2)
 
