@@ -1,30 +1,9 @@
-// Simple projection model (stopgap until the component model lands):
-//   points per fixture = 50% last 5 finished gameweeks + 50% season so far,
-//                        each as points / fixtures their team played
-//   projected points   = points per fixture x fixtures this gameweek x chance of playing
-// Pure module: runs on the server and in the browser (prep what-ifs).
+// Prep-side team helpers: likely XI, transfer/captain what-ifs, simple autosubs.
+// Player projections come from the component model (model.ts); ranges and win
+// chance from the simulation (sim.ts). Pure module: server and browser.
 
+import type { FixtureOutlook } from "./model";
 import type { Position } from "./parse";
-
-/** Sum of points and fixtures over the history window, per player. */
-export type Histories = Record<number, { points: number; fixtures: number }>;
-
-export function perFixture(h: Histories, playerId: number): number {
-  const x = h[playerId];
-  return x && x.fixtures > 0 ? x.points / x.fixtures : 0;
-}
-
-/**
- * Stopgap model: half recent form (last 5 finished gameweeks), half season.
- * Both are points per team fixture, so missed games count as 0.
- */
-export function blendedPerFixture(recent: Histories, season: Histories, playerId: number): number {
-  const r = recent[playerId];
-  const s = season[playerId];
-  if (!s || s.fixtures === 0) return perFixture(recent, playerId);
-  if (!r || r.fixtures === 0) return perFixture(season, playerId);
-  return 0.5 * perFixture(recent, playerId) + 0.5 * perFixture(season, playerId);
-}
 
 /** 0..1. FPL's chance of playing; injured/suspended/unavailable with no figure = 0. */
 export function availability(status: string, chance: number | null): number {
@@ -40,11 +19,12 @@ export interface PlayerProj {
   position: Position;
   cost: number; // tenths of a million
   form: number;
-  perFixture: number;
   fixtures: { opp: string; home: boolean; difficulty: number }[];
   availability: number;
   news: string;
   proj: number; // projected points this gameweek (1 decimal)
+  /** Model outlook per fixture this gameweek, for simulation. key = fixtureId:teamId. */
+  outlooks: { fixtureId: number; key: string; o: FixtureOutlook }[];
 }
 
 export interface BasePick {
@@ -70,6 +50,9 @@ export interface ProjTeam {
   rows: ProjRow[];
   total: number;
   captainId: number | null;
+  /** Captain and vice as picked (before any armband hand-over), for simulation. */
+  pickedCaptainId: number | null;
+  viceId: number | null;
   notes: string[];
 }
 
@@ -172,31 +155,29 @@ export function projectTeam(
     rows,
     total: round1(rows.reduce((s, r) => s + r.player.proj * r.multiplier, 0)),
     captainId: scoring?.player.id ?? null,
+    pickedCaptainId: cap?.player.id ?? null,
+    viceId: vice?.player.id ?? null,
     notes,
   };
 }
 
-/**
- * Live: points still expected from a player. Unplayed fixtures count in full,
- * a fixture in progress counts for the share of 90 minutes left.
- */
-export const UNUSED_SUB_FACTOR = 0.15;
-
-export function remainingProjection(
-  perFix: number,
-  avail: number,
-  fixtures: { state: "notStarted" | "playing" | "done"; minutes: number }[],
-  playerMinutes = 0,
-): number {
-  let left = 0;
-  for (const f of fixtures) {
-    if (f.state === "notStarted") left += 1;
-    else if (f.state === "playing") {
-      const share = Math.max(0, 90 - f.minutes) / 90;
-      // On the pitch or subbed in: full share. 0 minutes in a game underway: probably an unused sub.
-      // (A double gameweek mixes both fixtures' minutes; good enough for v1.)
-      left += playerMinutes > 0 ? share : share * UNUSED_SUB_FACTOR;
-    }
-  }
-  return perFix * avail * left;
+/** Simulation input for a projected (prep) team. Slots in order; sim applies autosubs itself. */
+export function simTeamFromProj(t: ProjTeam, minPlay: Record<Position, number>, hits = 0): import("./sim").SimTeam {
+  return {
+    players: [...t.rows]
+      .sort((a, b) => a.slot - b.slot)
+      .map((r) => ({
+        id: r.player.id,
+        pos: r.player.position,
+        current: 0,
+        playedAlready: false,
+        remaining: r.player.outlooks.map((x) => ({ kind: "full" as const, key: x.key, o: x.o })),
+      })),
+    captainId: t.pickedCaptainId,
+    viceId: t.viceId,
+    captainMult: 2,
+    benchBoost: false,
+    hits,
+    minPlay,
+  };
 }

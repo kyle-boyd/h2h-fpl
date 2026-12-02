@@ -175,3 +175,6 @@ details.explain ul { margin: 4px 0 0; padding-left: 16px; font-size: 12px; color
 .deeplinks a { font-weight: 600; color: var(--me); }
 .linklike { background: none; border: 0; padding: 0; color: var(--me); text-decoration: underline; cursor: pointer; }
 .hero .projected { font-size: 13px; color: var(--muted); }
+
+.hero .winchance { margin-top: 6px; font-size: 13px; color: var(--muted); }
+.hero .winchance strong { font-size: 22px; color: var(--ink); display: block; }

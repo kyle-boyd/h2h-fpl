@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { projectTeam, type PlayerProj, type ProjRow, type ProjTeam } from "@/lib/fpl/project";
+import { projectTeam, simTeamFromProj, type PlayerProj, type ProjRow, type ProjTeam } from "@/lib/fpl/project";
+import { formatChance, simulateTeams, winChance } from "@/lib/fpl/sim";
 import type { PrepData } from "@/lib/matchup";
 import { readStorage, writeStorage } from "@/lib/urls";
 
@@ -103,7 +104,23 @@ export default function PrepView({
     writeStorage(storageKey, JSON.stringify(p));
   };
 
-  if (!prep.me || !prep.them) {
+  const transferKey = plan.out && plan.in ? `${plan.out}>${plan.in}` : "";
+  const sims = useMemo(() => {
+    if (!prep.me || !prep.them) return null;
+    const tr = plan.out && plan.in ? { out: plan.out, in: plan.in } : null;
+    const mine = projectTeam(prep.me.base, players, prep.minPlay, { captainId: plan.captainId, transfer: tr });
+    const base = projectTeam(prep.me.base, players, prep.minPlay);
+    const theirs = projectTeam(prep.them.base, players, prep.minPlay);
+    const [a, b, c] = simulateTeams(
+      [simTeamFromProj(mine, prep.minPlay), simTeamFromProj(theirs, prep.minPlay), simTeamFromProj(base, prep.minPlay)],
+      2500,
+      gw,
+    );
+    return { me: a, them: b, win: winChance(a, b), baseWin: winChance(c, b), baseMean: c.mean };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [prep, players, plan.captainId, transferKey, gw]);
+
+  if (!prep.me || !prep.them || !sims) {
     return (
       <section className="panel">
         <h2>Prep</h2>
@@ -117,7 +134,6 @@ export default function PrepView({
   const me = projectTeam(prep.me.base, players, prep.minPlay, { captainId: plan.captainId, transfer });
   const them = projectTeam(prep.them.base, players, prep.minPlay);
   const themBase = projectTeam(prep.them.base, players, prep.minPlay);
-  const gap = me.total - them.total;
   const planEffect = me.total - baseline.total;
   const g = groups(me, them);
 
@@ -166,26 +182,32 @@ export default function PrepView({
               <span className="tag me">You</span>
               <span className="team">{meName}</span>
               <span className="muted small">Likely XI from GW {prep.me.fromGw}</span>
-              <span className="score num">{me.total.toFixed(0)}</span>
-              <span className="toplay">projected</span>
+              <span className="score num">{sims.me.mean.toFixed(0)}</span>
+              <span className="toplay num">projected · likely {sims.me.p10.toFixed(0)}–{sims.me.p90.toFixed(0)}</span>
             </div>
             <div className="mid">
-              <div className="result">{gap > 0.5 ? "You're favourite" : gap < -0.5 ? "They're favourite" : "Too close to call"}</div>
-              <div className="gap num">by about {Math.abs(gap).toFixed(0)}</div>
+              <div className="result">
+                {sims.win >= 0.6 ? "You're favourite" : sims.win <= 0.4 ? "They're favourite" : "Close to a coin flip"}
+              </div>
+              <div className="winchance num">
+                <strong>{formatChance(sims.win)}</strong> chance you win
+              </div>
+              <div className="gap num">gap about {Math.abs(sims.me.mean - sims.them.mean).toFixed(0)}</div>
             </div>
             <div className="side them">
               <span className="tag them">Opponent</span>
               <span className="team">{themName}</span>
               <span className="muted small">{themManager} · likely XI from GW {prep.them.fromGw}</span>
-              <span className="score num">{them.total.toFixed(0)}</span>
-              <span className="toplay">projected</span>
+              <span className="score num">{sims.them.mean.toFixed(0)}</span>
+              <span className="toplay num">projected · likely {sims.them.p10.toFixed(0)}–{sims.them.p90.toFixed(0)}</span>
             </div>
           </div>
           <p className="notice small" style={{ marginTop: 12, marginBottom: 0 }}>
             <strong>Likely, not locked.</strong> Both teams are last gameweek&apos;s picks; transfers and captain changes made
-            since are not public until the deadline. Projection = points per game, half from GW{" "}
-            {prep.windowGws.length ? `${prep.windowGws[0]}–${prep.windowGws[prep.windowGws.length - 1]}` : "—"} and half from the
-            whole season, times games this week, times chance of playing. Treat gaps under ~10 as a coin flip.
+            since are not public until the deadline. Projections come from each player&apos;s chance of starting, expected goals
+            and assists, their team&apos;s chance of a clean sheet against this opponent, and bonus and defensive rates, using GW{" "}
+            {prep.windowGws.length ? `${prep.windowGws[0]}–${prep.windowGws[prep.windowGws.length - 1]}` : "—"} (recent weeks count
+            more). &ldquo;Likely&rdquo; ranges cover 80% of 2,500 simulated gameweeks.
             {prep.them.note && <> {prep.them.note}</>}
           </p>
         </section>
@@ -284,8 +306,14 @@ export default function PrepView({
               </span>
             </li>
             <li>
-              <span>Effect on projected gap</span>
+              <span>Effect on your projected score</span>
               <span className={`num ${planEffect > 0 ? "net-pos" : planEffect < 0 ? "net-neg" : ""}`}>{signed(planEffect)}</span>
+            </li>
+            <li>
+              <span>Win chance</span>
+              <span className="num">
+                {formatChance(sims.baseWin)} → <strong>{formatChance(sims.win)}</strong>
+              </span>
             </li>
           </ul>
           {me.notes.map((n) => <p key={n} className="small muted">{n}</p>)}

@@ -213,6 +213,16 @@ export interface LivePlayer {
   totalPoints: number;
   bonus: number;
   bps: number;
+  starts: number;
+  goals: number;
+  assists: number;
+  xg: number;
+  xa: number;
+  saves: number;
+  yellow: number;
+  red: number;
+  /** Defensive contribution actions (count, not points). */
+  dcCount: number;
   explain: { fixtureId: number; stats: ExplainStat[] }[];
 }
 
@@ -236,6 +246,15 @@ export function parseLive(raw: unknown): Map<number, LivePlayer> {
       totalPoints: num(s, "total_points", `${w}.stats`),
       bonus: optNum(s, "bonus", 0)!,
       bps: optNum(s, "bps", 0)!,
+      starts: optNum(s, "starts", 0)!,
+      goals: optNum(s, "goals_scored", 0)!,
+      assists: optNum(s, "assists", 0)!,
+      xg: optNum(s, "expected_goals", 0)!,
+      xa: optNum(s, "expected_assists", 0)!,
+      saves: optNum(s, "saves", 0)!,
+      yellow: optNum(s, "yellow_cards", 0)!,
+      red: optNum(s, "red_cards", 0)!,
+      dcCount: optNum(s, "defensive_contribution", 0)!,
       explain,
     };
   });

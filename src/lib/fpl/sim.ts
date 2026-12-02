@@ -1,0 +1,226 @@
+// Monte Carlo simulation of the rest of a gameweek for a matchup.
+// Each run samples every player's remaining events, then applies FPL's autosub
+// and captaincy rules, giving a distribution of final team scores (ranges, win chance).
+// Pure module: runs on the server (live) and in the browser (prep what-ifs).
+
+import { RULES, type FixtureOutlook, type Pos } from "./model";
+
+/** What is still to happen in one fixture for one player. */
+export type Remaining =
+  | { kind: "full"; key: string; o: FixtureOutlook } // fixture not started
+  | {
+      kind: "partial"; // fixture in progress
+      key: string;
+      o: FixtureOutlook;
+      remFrac: number; // share of 90 minutes left
+      status: "onPitch" | "subbedOff" | "unused";
+      minutesNow: number;
+      concededNow: number; // team goals conceded so far in this fixture
+      dcNow: number; // defensive contribution actions so far
+      dcDone: boolean; // already earned DC points
+      savesNow: number;
+    };
+
+export interface SimPlayer {
+  id: number;
+  pos: Pos;
+  /** Points already scored (live), incl. provisional bonus. 0 before kickoff. */
+  current: number;
+  /** Has already played minutes this gameweek. */
+  playedAlready: boolean;
+  remaining: Remaining[];
+}
+
+export interface SimTeam {
+  /** Slots 1-15 in order (index 0 = slot 1). */
+  players: SimPlayer[];
+  captainId: number | null;
+  viceId: number | null;
+  captainMult: number;
+  benchBoost: boolean;
+  hits: number;
+  minPlay: Record<Pos, number>;
+}
+
+export interface SimResult {
+  mean: number;
+  p10: number;
+  p90: number;
+  samples: Float64Array;
+}
+
+// ---- random helpers (seeded so results don't flicker between refreshes) ----
+function rng(seed: number) {
+  let s = seed >>> 0 || 1;
+  return () => {
+    s ^= s << 13;
+    s ^= s >>> 17;
+    s ^= s << 5;
+    return (s >>> 0) / 4294967296;
+  };
+}
+function poisson(lambda: number, r: () => number): number {
+  if (lambda <= 0) return 0;
+  const L = Math.exp(-lambda);
+  let k = 0;
+  let p = 1;
+  do {
+    k++;
+    p *= r();
+  } while (p > L && k < 20);
+  return k - 1;
+}
+const binom = (n: number, p: number, r: () => number) => {
+  let k = 0;
+  for (let i = 0; i < n; i++) if (r() < p) k++;
+  return k;
+};
+
+/** Sample one player's remaining points in one fixture. Returns [points, played]. */
+function samplePart(rem: Remaining, pos: Pos, teamGoalsAgainst: number, r: () => number): [number, boolean] {
+  const o = rem.o;
+  if (rem.kind === "full") {
+    const u = r();
+    let mins = 0;
+    if (u < o.pStart) mins = r() < o.p60IfStart ? Math.max(60, o.minIfStart) : 30 + r() * 29;
+    else if (u < o.pStart + o.pSub) mins = Math.max(1, o.minIfSub * (0.5 + r()));
+    if (mins === 0) return [0, false];
+    const f = Math.min(1, mins / 90);
+    let pts = mins >= 60 ? 2 : 1;
+    pts += poisson(o.goals90 * f, r) * RULES.goal[pos];
+    pts += poisson(o.assists90 * f, r) * RULES.assist;
+    const ga = binom(teamGoalsAgainst, f, r);
+    if (mins >= 60 && ga === 0) pts += RULES.cleanSheet[pos];
+    if (RULES.concedes[pos]) pts -= Math.floor(ga / 2);
+    if (pos === 1) pts += Math.floor(poisson(o.saves90 * f, r) / 3);
+    pts += Math.min(3, poisson(o.bonus90 * f, r));
+    if (pos !== 1 && mins >= 45 && r() < o.dcPerStart) pts += RULES.dcPoints;
+    pts += o.cards90 * f; // small expected value; not worth sampling
+    return [pts, true];
+  }
+
+  // ---- fixture in progress ----
+  if (rem.status === "subbedOff") return [0, rem.minutesNow > 0];
+  let minsLeft = rem.remFrac * 90;
+  let minutesNow = rem.minutesNow;
+  if (rem.status === "unused") {
+    // Might still come on: chance scales with time left.
+    if (r() >= o.pSub * Math.min(1, rem.remFrac * 1.5)) return [0, false];
+    minsLeft *= 0.4 + 0.6 * r() * 0.5;
+    minutesNow = 0;
+  }
+  const f = minsLeft / 90;
+  let delta = 0;
+  if (minutesNow === 0) delta += 1; // appearance point on coming on
+  const finalMins = minutesNow + minsLeft;
+  if (minutesNow < 60 && finalMins >= 60) delta += 1;
+  delta += poisson(o.goals90 * f, r) * RULES.goal[pos];
+  delta += poisson(o.assists90 * f, r) * RULES.assist;
+  // Goals conceded from here on (shared team sample, already scaled to time left).
+  const gaNew = binom(teamGoalsAgainst, Math.min(1, minsLeft / Math.max(1, rem.remFrac * 90)), r);
+  const csPts = RULES.cleanSheet[pos];
+  const csNow = minutesNow >= 60 && rem.concededNow === 0; // already in current points
+  const csFinal = finalMins >= 60 && rem.concededNow + gaNew === 0;
+  delta += (csFinal ? csPts : 0) - (csNow ? csPts : 0);
+  if (RULES.concedes[pos]) delta -= Math.floor((rem.concededNow + gaNew) / 2) - Math.floor(rem.concededNow / 2);
+  if (pos === 1) {
+    const s = poisson(o.saves90 * f, r);
+    delta += Math.floor((rem.savesNow + s) / 3) - Math.floor(rem.savesNow / 3);
+  }
+  if (pos !== 1 && !rem.dcDone) {
+    const need = pos === 2 ? 10 : 12;
+    const pace = minutesNow > 10 ? (rem.dcNow / minutesNow) * 90 : need * 0.6;
+    if (rem.dcNow + poisson(pace * f, r) >= need) delta += RULES.dcPoints;
+  }
+  delta += o.cards90 * f;
+  return [delta, true];
+}
+
+/** Simulate a team many times, applying autosubs and captaincy each run. */
+export function simulateTeams(teams: SimTeam[], runs = 3000, seed = 7): SimResult[] {
+  const r = rng(seed);
+  const out = teams.map(() => new Float64Array(runs));
+  const keys = new Set<string>();
+  for (const t of teams) for (const p of t.players) for (const rem of p.remaining) keys.add(rem.key);
+  // Expected goals against per fixture-team key (time-left scaled for fixtures in progress).
+  const lambda = new Map<string, number>();
+  for (const t of teams)
+    for (const p of t.players)
+      for (const rem of p.remaining)
+        if (!lambda.has(rem.key)) lambda.set(rem.key, rem.o.teamConcede * (rem.kind === "partial" ? rem.remFrac : 1));
+
+  const pts = new Float64Array(15);
+  const played = new Uint8Array(15);
+  for (let i = 0; i < runs; i++) {
+    const ga = new Map<string, number>();
+    for (const k of keys) ga.set(k, poisson(lambda.get(k) ?? 0, r));
+    teams.forEach((t, ti) => {
+      t.players.forEach((p, j) => {
+        let total = p.current;
+        let pl = p.playedAlready;
+        for (const rem of p.remaining) {
+          const [x, didPlay] = samplePart(rem, p.pos, ga.get(rem.key) ?? 0, r);
+          total += x;
+          pl = pl || didPlay;
+        }
+        pts[j] = total;
+        played[j] = pl ? 1 : 0;
+      });
+      out[ti][i] = teamScore(t, pts, played);
+    });
+  }
+  return out.map((s) => {
+    const sorted = Float64Array.from(s).sort();
+    const q = (x: number) => sorted[Math.min(sorted.length - 1, Math.floor(x * sorted.length))];
+    return { mean: s.reduce((a, b) => a + b, 0) / s.length, p10: q(0.1), p90: q(0.9), samples: s };
+  });
+}
+
+function teamScore(t: SimTeam, pts: Float64Array, played: Uint8Array): number {
+  const n = t.players.length;
+  const counts = new Uint8Array(n);
+  for (let j = 0; j < n; j++) counts[j] = t.benchBoost || j < 11 ? 1 : 0;
+  if (!t.benchBoost) {
+    const used = new Uint8Array(n);
+    for (let j = 0; j < 11 && j < n; j++) {
+      if (played[j]) continue;
+      for (let b = 11; b < n; b++) {
+        if (used[b] || !played[b]) continue;
+        const sp = t.players[j].pos, bp = t.players[b].pos;
+        if ((sp === 1) !== (bp === 1)) continue;
+        const c: Record<number, number> = { 1: 0, 2: 0, 3: 0, 4: 0 };
+        for (let k = 0; k < n; k++) if (counts[k] && k !== j) c[t.players[k].pos]++;
+        c[bp]++;
+        if (c[1] !== 1 || c[2] < t.minPlay[2] || c[3] < t.minPlay[3] || c[4] < t.minPlay[4]) continue;
+        counts[j] = 0;
+        counts[b] = 1;
+        used[b] = 1;
+        break;
+      }
+    }
+  }
+  const ci = t.players.findIndex((p) => p.id === t.captainId);
+  const vi = t.players.findIndex((p) => p.id === t.viceId);
+  const capIdx = ci >= 0 && played[ci] ? ci : vi >= 0 && played[vi] && counts[vi] ? vi : -1;
+  let total = -t.hits;
+  for (let j = 0; j < n; j++) if (counts[j]) total += pts[j] * (j === capIdx ? t.captainMult : 1);
+  return total;
+}
+
+/** Chance that team A beats team B (draw counts half), from paired samples. */
+export function winChance(a: SimResult, b: SimResult): number {
+  let w = 0;
+  const n = Math.min(a.samples.length, b.samples.length);
+  for (let i = 0; i < n; i++) {
+    const d = a.samples[i] - b.samples[i];
+    w += Math.abs(d) < 0.5 ? 0.5 : d > 0 ? 1 : 0;
+  }
+  return w / n;
+}
+
+/** Win chance as text; never claims certainty from a simulation. */
+export function formatChance(p: number): string {
+  if (p >= 0.995) return ">99%";
+  if (p <= 0.005) return "<1%";
+  return `${Math.round(p * 100)}%`;
+}

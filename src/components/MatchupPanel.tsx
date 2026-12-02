@@ -1,5 +1,6 @@
 import type { MatchupView } from "@/lib/matchup";
 import { positionShort, type ScoredPick } from "@/lib/fpl/score";
+import { formatChance } from "@/lib/fpl/sim";
 import PlayerRow, { Badges } from "./PlayerRow";
 
 const sum = (ps: ScoredPick[]) => ps.reduce((s, p) => s + p.contribution, 0);
@@ -42,9 +43,10 @@ export default function MatchupPanel({ view, finished }: { view: MatchupView; fi
             <span className="muted">{m.me.managerName}</span>
             <span className="score num">{me.netPoints}</span>
             {!finished && <span className="toplay">{toPlayText(me)}</span>}
-            {!finished && view.projectedFinal && view.projectedFinal.me !== me.netPoints && (
-              <span className="projected num" title="Current points plus each remaining player's average over the last 5 gameweeks">
-                Projected final ≈ {view.projectedFinal.me}
+            {!finished && view.projectedFinal && (
+              <span className="projected num" title="Simulated from each remaining player's chances given the current game state. Range = 80% of outcomes.">
+                Projected final {view.projectedFinal.me.mean}{" "}
+                <span className="muted">({view.projectedFinal.me.p10}–{view.projectedFinal.me.p90})</span>
               </span>
             )}
             <span className="extra">
@@ -55,10 +57,9 @@ export default function MatchupPanel({ view, finished }: { view: MatchupView; fi
           <div className="mid">
             <div className="result">{result}</div>
             <div className="gap num">{diff === 0 ? "Level on points" : `by ${Math.abs(diff)}`}</div>
-            {!finished && view.projectedFinal && (view.projectedFinal.me !== me.netPoints || view.projectedFinal.them !== them.netPoints) && (
-              <div className="projected">
-                Projected: {view.projectedFinal.me > view.projectedFinal.them ? "you win" : view.projectedFinal.me < view.projectedFinal.them ? "you lose" : "draw"} by{" "}
-                {Math.abs(view.projectedFinal.me - view.projectedFinal.them)}
+            {!finished && view.projectedFinal && (
+              <div className="winchance num" title="Share of 4,000 simulations of the rest of the gameweek that you win (draws count half)">
+                <strong>{formatChance(view.projectedFinal.winChance)}</strong> chance you win
               </div>
             )}
           </div>
@@ -68,9 +69,10 @@ export default function MatchupPanel({ view, finished }: { view: MatchupView; fi
             <span className="muted">{m.them.managerName}</span>
             <span className="score num">{them.netPoints}</span>
             {!finished && <span className="toplay">{toPlayText(them)}</span>}
-            {!finished && view.projectedFinal && view.projectedFinal.them !== them.netPoints && (
-              <span className="projected num" title="Current points plus each remaining player's average over the last 5 gameweeks">
-                Projected final ≈ {view.projectedFinal.them}
+            {!finished && view.projectedFinal && (
+              <span className="projected num" title="Simulated from each remaining player's chances given the current game state. Range = 80% of outcomes.">
+                Projected final {view.projectedFinal.them.mean}{" "}
+                <span className="muted">({view.projectedFinal.them.p10}–{view.projectedFinal.them.p90})</span>
               </span>
             )}
             <span className="extra">

@@ -23,18 +23,37 @@ Behind an HTTPS proxy (e.g. a sandbox), Node's fetch needs `NODE_USE_ENV_PROXY=1
       players still to play, pending autosubs. Checked: provisional bonus vs FPL's awarded bonus in 120/120 finished
       fixtures; live table replay of GW12 reproduces FPL's table exactly; all 72 GW1–12 match scores match FPL.
       Not yet checked against a real live gameweek.
-- [x] Step 3: prep mode. Likely XIs from last gameweek (or the pre-Free-Hit team), projected points
-      (last 5 finished gameweeks' points per game x games this week x chance of playing), captain + one transfer
+- [x] Step 3: prep mode. Likely XIs from last gameweek (or the pre-Free-Hit team), captain + one transfer
       what-if saved in localStorage, differential finder, opponent weak spots, league stakes, deep links to FPL.
-      Live mode also shows a projected final score.
-- [ ] Step 4: win chance, what-if
+- [~] Step 4: win chance is done (simulation, below). What-if taps in live mode not started.
 - [ ] Step 5: review mode, season matrix
+
+## Projection model
+
+Component model (`src/lib/fpl/model.ts`), built only from finished gameweeks before the one shown:
+
+- Minutes: chance of starting, of reaching 60, of a sub appearance (recent weeks weighted more, shrunk to a prior).
+- Attack: xG/xA per 90 blended with actual goals, adjusted for opponent defence and home/away.
+- Defence: team concede rates with shrinkage, Poisson clean-sheet chance. Plus bonus, defensive contribution,
+  saves and card rates. League-wide calibration of assists vs xA, goals and clean sheets.
+
+`src/lib/fpl/sim.ts` simulates the gameweek thousands of times (goals conceded shared per team, so clean sheets
+are correlated; autosubs and captain/vice applied each run). Gives the mean, an 80% range and win chance.
+In live mode each player's remainder uses the game state: time left, subbed off / unused / on the pitch,
+clean sheet still held, 60 minutes reached or not, defensive-contribution pace, saves so far.
+
+Backtest GW6–12 (trained only on earlier weeks, against the original pre-autosub XIs), vs the old
+5-week/season blend: team error 10.6 vs 13.7 pts, bias 0.0 vs +8.8, Brier 0.213 vs 0.231 (coin flip 0.25),
+matchup calls 24.5 vs 25.5 of 42 (within noise). The 80% range covered 77% of actual scores.
+Known simplification: a player on the pitch is assumed to stay on to full time.
 
 ## Code map
 
 - `src/lib/fpl/client.ts`: server-only FPL fetch with caching and backoff
 - `src/lib/fpl/parse.ts`: defensive parsers for every endpoint
 - `src/lib/fpl/score.ts`: pure scoring engine (autosubs, captaincy, chips, hits, shared/differential split)
+- `src/lib/fpl/model.ts`, `src/lib/fpl/sim.ts`: projection model and Monte Carlo simulation (pure)
+- `src/lib/projections.ts`: loads model inputs, builds live simulation teams
 - `src/lib/matchup.ts`: joins the calls into one matchup view
 - `src/app/api/matchup`: JSON endpoint for client polling (step 2)
 
