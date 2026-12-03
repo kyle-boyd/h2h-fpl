@@ -6,38 +6,60 @@ export interface HeroSide {
   chips?: ReactNode;
   /** The big number: live score, final score, or projected score in prep. */
   score: number;
-  /** Where the solid bar ends. */
-  bar: number;
-  /** Likely final range (80%), drawn as a dashed landing zone. */
+  /** Points scored so far (solid dot). Left out in prep, where nothing is scored yet. */
+  now?: number | null;
+  /** Projected final (live, prep) or expected at the deadline (review): hollow ring. */
+  mean?: number | null;
+  /** Likely final range (80%), drawn as a band. */
   range?: { p10: number; p90: number } | null;
 }
 
 interface Props {
   me: HeroSide;
   them: HeroSide;
-  /** Prep: the bars are projections, not points scored, so draw them faded. */
-  projected?: boolean;
   center: ReactNode;
   verdict: ReactNode;
   axis: { left: ReactNode; center: ReactNode; right: ReactNode };
   summary?: { kicker: string; text: ReactNode } | null;
+  /** Live gameweek: the "now" dots pulse. */
+  live?: boolean;
+  /** Review: the ring is the expectation at the deadline, so the link to it is dashed. */
+  meanLabel?: string;
 }
 
-/** You v them: names, big scores, and a tug-of-war bar growing out from the centre line. */
-export default function VersusHero({ me, them, projected = false, center, verdict, axis, summary }: Props) {
-  const top = Math.max(me.bar, them.bar, me.range?.p90 ?? 0, them.range?.p90 ?? 0, 40);
-  const scale = Math.ceil((top * 1.08) / 10) * 10; // points per half of the bar
-  const pct = (v: number) => (Math.max(0, v) / scale) * 50;
-  const zone = (r: HeroSide["range"], side: "me" | "them") =>
-    r ? (
-      <div
-        className={`tug-zone ${side}`}
-        style={side === "me"
-          ? { right: `${50 + pct(r.p10)}%`, width: `${Math.max(0.8, pct(r.p90) - pct(r.p10))}%` }
-          : { left: `${50 + pct(r.p10)}%`, width: `${Math.max(0.8, pct(r.p90) - pct(r.p10))}%` }}
-        title={`Likely final ${r.p10}–${r.p90}`}
-      />
-    ) : null;
+/** You v them: names, big scores, and both teams on one shared number line so ranges can be compared directly. */
+export default function VersusHero({ me, them, center, verdict, axis, summary, live = false, meanLabel = "Projected" }: Props) {
+  const vals = [me, them].flatMap((t) => [t.now, t.mean, t.range?.p10, t.range?.p90, t.score]).filter((v): v is number => v != null);
+  let lo = Math.max(0, Math.floor((Math.min(...vals) * 0.85) / 10) * 10);
+  let hi = Math.ceil((Math.max(...vals) * 1.08) / 10) * 10;
+  if (hi - lo < 30) { const pad = (30 - (hi - lo)) / 2; lo = Math.max(0, Math.floor((lo - pad) / 10) * 10); hi = lo + Math.max(30, Math.ceil((hi + pad - lo) / 10) * 10); }
+  const step = hi - lo > 60 ? 20 : 10;
+  const ticks: number[] = [];
+  for (let t = Math.ceil(lo / step) * step; t <= hi; t += step) ticks.push(t);
+  const x = (v: number) => `${((v - lo) / (hi - lo)) * 100}%`;
+
+  const lane = (t: HeroSide, side: "me" | "them") => {
+    const label = t.now ?? t.mean;
+    return (
+      <>
+        {t.range && (
+          <div className={`sl-band ${side}`} style={{ left: x(t.range.p10), width: `calc(${x(t.range.p90)} - ${x(t.range.p10)})` }}
+            title={`Likely final ${t.range.p10}–${t.range.p90} (80% of simulations)`} />
+        )}
+        {t.now != null && t.mean != null && t.mean !== t.now && (
+          <div className={`sl-link ${side}${meanLabel === "Projected" ? "" : " dashed"}`}
+            style={{ left: x(Math.min(t.now, t.mean)), width: `calc(${x(Math.max(t.now, t.mean))} - ${x(Math.min(t.now, t.mean))})` }} />
+        )}
+        {t.mean != null && (
+          <div className={`sl-ring ${side}`} style={{ left: x(t.mean) }} title={`${meanLabel} ${t.mean}`} />
+        )}
+        {t.now != null && (
+          <div className={`sl-dot ${side}${live ? " live" : ""}`} style={{ left: x(t.now) }} title={`Now ${t.now}`} />
+        )}
+        {label != null && <div className={`sl-num ${side}`} style={{ left: x(label) }}>{label}</div>}
+      </>
+    );
+  };
 
   return (
     <section className="panel vs" aria-label="Score">
@@ -64,12 +86,13 @@ export default function VersusHero({ me, them, projected = false, center, verdic
         </div>
       </div>
 
-      <div className="tug" aria-hidden="true">
-        {zone(me.range, "me")}
-        {zone(them.range, "them")}
-        <div className={`tug-bar me${projected ? " projected" : ""}`} style={{ width: `${pct(me.bar)}%` }}>{pct(me.bar) > 4 ? me.bar : ""}</div>
-        <div className={`tug-bar them${projected ? " projected" : ""}`} style={{ width: `${pct(them.bar)}%` }}>{pct(them.bar) > 4 ? them.bar : ""}</div>
-        <div className="tug-mid" />
+      <div className="sl" aria-hidden="true">
+        {ticks.map((t) => (
+          <div key={t} className="sl-tick" style={{ left: x(t) }}><span>{t}</span></div>
+        ))}
+        <div className="sl-track" />
+        {lane(them, "them")}
+        {lane(me, "me")}
       </div>
       <div className="tug-axis">
         <span>{axis.left}</span>

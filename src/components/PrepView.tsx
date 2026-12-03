@@ -176,19 +176,18 @@ export default function PrepView({
     <div className="prep-span">
       <div>
         <VersusHero
-          projected
           me={{
             name: meName,
             sub: <>Likely XI from GW {prep.me.fromGw}</>,
             score: Math.round(sims.me.mean),
-            bar: Math.round(sims.me.mean),
+            mean: Math.round(sims.me.mean),
             range: { p10: Math.round(sims.me.p10), p90: Math.round(sims.me.p90) },
           }}
           them={{
             name: themName,
             sub: <>{themManager} · likely XI from GW {prep.them.fromGw}</>,
             score: Math.round(sims.them.mean),
-            bar: Math.round(sims.them.mean),
+            mean: Math.round(sims.them.mean),
             range: { p10: Math.round(sims.them.p10), p90: Math.round(sims.them.p90) },
           }}
           verdict={
@@ -204,7 +203,7 @@ export default function PrepView({
           }
           axis={{
             left: <>Likely <b>{sims.me.p10.toFixed(0)}–{sims.me.p90.toFixed(0)}</b></>,
-            center: "Faded bar = projected score · dashed box = likely range (80% of simulations)",
+            center: "○ projected score · band = likely range (80% of simulations)",
             right: <>Likely <b>{sims.them.p10.toFixed(0)}–{sims.them.p90.toFixed(0)}</b></>,
           }}
         />

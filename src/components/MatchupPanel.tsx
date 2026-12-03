@@ -48,8 +48,10 @@ export default function MatchupPanel({ view, finished }: { view: MatchupView; fi
   return (
     <>
       <VersusHero
-        me={{ name: m.me.teamName, sub: finished ? m.me.managerName : <>{m.me.managerName} · {toPlayText(me)}</>, chips: chips(me), score: me.netPoints, bar: me.netPoints, range: !finished && pf ? pf.me : null }}
-        them={{ name: m.them.teamName, sub: finished ? m.them.managerName : <>{m.them.managerName} · {toPlayText(them)}</>, chips: chips(them), score: them.netPoints, bar: them.netPoints, range: !finished && pf ? pf.them : null }}
+        me={{ name: m.me.teamName, sub: finished ? m.me.managerName : <>{m.me.managerName} · {toPlayText(me)}</>, chips: chips(me), score: me.netPoints, now: me.netPoints, mean: !finished ? pf?.me.mean : view.review?.kickoff?.me.mean, range: !finished && pf ? pf.me : null }}
+        them={{ name: m.them.teamName, sub: finished ? m.them.managerName : <>{m.them.managerName} · {toPlayText(them)}</>, chips: chips(them), score: them.netPoints, now: them.netPoints, mean: !finished ? pf?.them.mean : view.review?.kickoff?.them.mean, range: !finished && pf ? pf.them : null }}
+        live={!finished}
+        meanLabel={finished ? "Expected at the deadline" : "Projected"}
         verdict={verdict}
         center={
           !finished && pf ? (
@@ -66,7 +68,7 @@ export default function MatchupPanel({ view, finished }: { view: MatchupView; fi
         }
         axis={{
           left: !finished && pf ? <>Projected <b>{pf.me.mean}</b> ({pf.me.p10}–{pf.me.p90})</> : finished && view.review?.kickoff ? <>Expected <b>{view.review.kickoff.me.mean}</b></> : null,
-          center: !finished && pf ? "Solid bar = points now · dashed box = likely final score (80% of simulations)" : null,
+          center: !finished && pf ? <>● points now · ○ projected final · band = likely final (80% of simulations)</> : finished && view.review?.kickoff ? <>● final score · ○ expected at the deadline</> : null,
           right: !finished && pf ? <>Projected <b>{pf.them.mean}</b> ({pf.them.p10}–{pf.them.p90})</> : finished && view.review?.kickoff ? <>Expected <b>{view.review.kickoff.them.mean}</b></> : null,
         }}
         summary={summary}
