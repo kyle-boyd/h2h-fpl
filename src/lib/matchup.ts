@@ -10,13 +10,14 @@ import {
   parsePicks,
   parseStandings,
   type Bootstrap,
+  type Fixture,
   type LivePlayer,
   type GameEvent,
   type StandingRow,
 } from "./fpl/parse";
 import { provisionalBonus } from "./fpl/bonus";
 import { type BasePick, type PlayerProj } from "./fpl/project";
-import { simulateTeams, winChance } from "./fpl/sim";
+import { simulateTeams, winChance, type SimTeam } from "./fpl/sim";
 import { kickoffSimTeam, liveSimTeam, loadModel, playerProjections } from "./projections";
 import { allPlay } from "./review";
 import { leagueStakes, liveTable, modeFor, type Stake, type LiveMatch, type TableRow } from "./table";
@@ -69,6 +70,8 @@ export interface MatchupView {
     /** How many earlier gameweeks the projection learned from. */
     basedOnGws: number;
   } | null;
+  /** Live: simulation inputs so the browser can re-run "what if he scores". */
+  whatIf: WhatIfData | null;
   /** Prep mode data (likely XIs from last gameweek). */
   prep: PrepData | null;
   meMissing: "noEntry" | "notInLeague" | null;
@@ -77,6 +80,29 @@ export interface MatchupView {
 }
 
 export class ViewError extends Error {}
+
+export interface WhatIfPlayer {
+  id: number;
+  name: string;
+  teamShort: string;
+  oppShort: string;
+  pos: 1 | 2 | 3 | 4;
+  /** Current multiplier on each side (0 = on the bench, not counting); null = not in that team. */
+  multMe: number | null;
+  multThem: number | null;
+  /** Fixture-team key of his own team and of the team he is playing against (next or current game). */
+  ownKey: string;
+  oppKey: string;
+  /** His team has not conceded yet in that game (a clean sheet is still possible). */
+  csPossible: boolean;
+  playing: boolean;
+}
+export interface WhatIfData {
+  teams: [SimTeam, SimTeam];
+  players: WhatIfPlayer[];
+  runs: number;
+  seed: number;
+}
 
 export interface PrepSide {
   base: BasePick[];
@@ -204,6 +230,7 @@ export async function loadMatchup(leagueId: number, gw: number, entryId: number 
       matches: [],
       matchup: null,
       projectedFinal: null,
+      whatIf: null,
       review: null,
       prep: null,
       meMissing: null,
@@ -267,19 +294,22 @@ export async function loadMatchup(leagueId: number, gw: number, entryId: number 
     }
 
     let projectedFinal: MatchupView["projectedFinal"] = null;
+    let whatIf: WhatIfData | null = null;
     if (autoMode === "live" && me.team && them.team && liveData) {
       const byId = new Map(projPlayers.map((p) => [p.id, p]));
-      const [a, b] = simulateTeams(
-        [liveSimTeam(me.team, byId, fixtures, liveData, boot), liveSimTeam(them.team, byId, fixtures, liveData, boot)],
-        4000,
-        gw,
-      );
+      const teams: [SimTeam, SimTeam] = [
+        liveSimTeam(me.team, byId, fixtures, liveData, boot),
+        liveSimTeam(them.team, byId, fixtures, liveData, boot),
+      ];
+      const RUNS = 4000;
+      const [a, b] = simulateTeams(teams, RUNS, gw);
       const sum = (x: { mean: number; p10: number; p90: number }) => ({
         mean: Math.round(x.mean),
         p10: Math.round(x.p10),
         p90: Math.round(x.p90),
       });
       projectedFinal = { me: sum(a), them: sum(b), winChance: Math.round(winChance(a, b) * 100) / 100 };
+      whatIf = { teams, players: whatIfPlayers(me.team, them.team, teams, fixtures, boot), runs: RUNS, seed: gw };
     }
 
     let review: MatchupView["review"] = null;
@@ -317,6 +347,7 @@ export async function loadMatchup(leagueId: number, gw: number, entryId: number 
     return {
       ...withLive,
       projectedFinal,
+      whatIf,
       review,
       prep,
       matchup: {
@@ -342,6 +373,46 @@ export async function loadMatchup(leagueId: number, gw: number, entryId: number 
     }
     throw e;
   }
+}
+
+/** Players with something left to play (not subbed off, game not over), from either side. */
+function whatIfPlayers(me: ScoredTeam, them: ScoredTeam, teams: [SimTeam, SimTeam], fixtures: Fixture[], boot: Bootstrap): WhatIfPlayer[] {
+  const fxById = new Map(fixtures.map((f) => [f.id, f]));
+  const out = new Map<number, WhatIfPlayer>();
+  ([[me, teams[0], "me"], [them, teams[1], "them"]] as const).forEach(([t, sim, side]) => {
+    for (const p of t.picks) {
+      if (p.state !== "notStarted" && p.state !== "playing") continue;
+      const sp = sim.players.find((x) => x.id === p.playerId);
+      const rem = sp?.remaining.find((x) => x.kind === "full" || x.status !== "subbedOff");
+      if (!rem) continue;
+      const mult = p.counts ? p.multiplier : 0;
+      const prev = out.get(p.playerId);
+      if (prev) {
+        if (side === "me") prev.multMe = mult; else prev.multThem = mult;
+        continue;
+      }
+      const [fid, tid] = rem.key.split(":").map(Number);
+      const f = fxById.get(fid);
+      if (!f) continue;
+      const home = f.homeTeam === tid;
+      const oppTeam = home ? f.awayTeam : f.homeTeam;
+      const conceded = rem.kind === "partial" ? rem.concededNow : 0;
+      out.set(p.playerId, {
+        id: p.playerId,
+        name: p.name,
+        teamShort: p.teamShort,
+        oppShort: boot.teams.get(oppTeam)?.shortName ?? "?",
+        pos: p.position,
+        multMe: side === "me" ? mult : null,
+        multThem: side === "them" ? mult : null,
+        ownKey: rem.key,
+        oppKey: `${fid}:${oppTeam}`,
+        csPossible: conceded === 0,
+        playing: rem.kind === "partial",
+      });
+    }
+  });
+  return [...out.values()];
 }
 
 /** Current gameweek: the one in progress, or the next one if none started. */

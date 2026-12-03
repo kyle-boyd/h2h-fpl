@@ -42,6 +42,23 @@ export interface SimTeam {
   minPlay: Record<Pos, number>;
 }
 
+/**
+ * What-if: events forced to happen in every simulated run.
+ * Keys are fixture-team keys ("fixtureId:teamId") as in Remaining.key.
+ */
+export interface Forced {
+  /** Extra goals conceded by a fixture-team (a what-if goal or assist for the other side). */
+  goalsAgainst?: Record<string, number>;
+  /** Fixture-teams that concede nothing more (a what-if clean sheet). */
+  noMoreGoals?: string[];
+  /** Fixture-teams that score nothing more (the other side keeps a clean sheet). */
+  noMoreScoring?: string[];
+  /** Fixed extra points per player (the goal or assist itself). */
+  extra?: Record<number, number>;
+  /** Players who must play (you cannot score from the bench). */
+  mustPlay?: number[];
+}
+
 export interface SimResult {
   mean: number;
   p10: number;
@@ -77,18 +94,21 @@ const binom = (n: number, p: number, r: () => number) => {
 };
 
 /** Sample one player's remaining points in one fixture. Returns [points, played]. */
-function samplePart(rem: Remaining, pos: Pos, teamGoalsAgainst: number, r: () => number): [number, boolean] {
+function samplePart(rem: Remaining, pos: Pos, teamGoalsAgainst: number, r: () => number, force = false, noScoring = false): [number, boolean] {
+  // Random draws always happen, so forced and baseline runs stay on the same random numbers.
+  const attack = noScoring ? 0 : 1;
   const o = rem.o;
   if (rem.kind === "full") {
     const u = r();
     let mins = 0;
     if (u < o.pStart) mins = r() < o.p60IfStart ? Math.max(60, o.minIfStart) : 30 + r() * 29;
     else if (u < o.pStart + o.pSub) mins = Math.max(1, o.minIfSub * (0.5 + r()));
+    if (force && mins < 60) mins = Math.max(60, o.minIfStart); // forced to play: assume he starts
     if (mins === 0) return [0, false];
     const f = Math.min(1, mins / 90);
     let pts = mins >= 60 ? 2 : 1;
-    pts += poisson(o.goals90 * f, r) * RULES.goal[pos];
-    pts += poisson(o.assists90 * f, r) * RULES.assist;
+    pts += attack * poisson(o.goals90 * f, r) * RULES.goal[pos];
+    pts += attack * poisson(o.assists90 * f, r) * RULES.assist;
     const ga = binom(teamGoalsAgainst, f, r);
     if (mins >= 60 && ga === 0) pts += RULES.cleanSheet[pos];
     if (RULES.concedes[pos]) pts -= Math.floor(ga / 2);
@@ -105,7 +125,7 @@ function samplePart(rem: Remaining, pos: Pos, teamGoalsAgainst: number, r: () =>
   let minutesNow = rem.minutesNow;
   if (rem.status === "unused") {
     // Might still come on: chance scales with time left.
-    if (r() >= o.pSub * Math.min(1, rem.remFrac * 1.5)) return [0, false];
+    if (r() >= o.pSub * Math.min(1, rem.remFrac * 1.5) && !force) return [0, false];
     minsLeft *= 0.4 + 0.6 * r() * 0.5;
     minutesNow = 0;
   }
@@ -114,8 +134,8 @@ function samplePart(rem: Remaining, pos: Pos, teamGoalsAgainst: number, r: () =>
   if (minutesNow === 0) delta += 1; // appearance point on coming on
   const finalMins = minutesNow + minsLeft;
   if (minutesNow < 60 && finalMins >= 60) delta += 1;
-  delta += poisson(o.goals90 * f, r) * RULES.goal[pos];
-  delta += poisson(o.assists90 * f, r) * RULES.assist;
+  delta += attack * poisson(o.goals90 * f, r) * RULES.goal[pos];
+  delta += attack * poisson(o.assists90 * f, r) * RULES.assist;
   // Goals conceded from here on (shared team sample, already scaled to time left).
   const gaNew = binom(teamGoalsAgainst, Math.min(1, minsLeft / Math.max(1, rem.remFrac * 90)), r);
   const csPts = RULES.cleanSheet[pos];
@@ -137,7 +157,12 @@ function samplePart(rem: Remaining, pos: Pos, teamGoalsAgainst: number, r: () =>
 }
 
 /** Simulate a team many times, applying autosubs and captaincy each run. */
-export function simulateTeams(teams: SimTeam[], runs = 3000, seed = 7): SimResult[] {
+export function simulateTeams(teams: SimTeam[], runs = 3000, seed = 7, forced: Forced = {}): SimResult[] {
+  const addGa = forced.goalsAgainst ?? {};
+  const zeroGa = new Set(forced.noMoreGoals ?? []);
+  const extra = forced.extra ?? {};
+  const mustPlay = new Set(forced.mustPlay ?? []);
+  const noScoring = new Set(forced.noMoreScoring ?? []);
   const r = rng(seed);
   const out = teams.map(() => new Float64Array(runs));
   const keys = new Set<string>();
@@ -153,13 +178,18 @@ export function simulateTeams(teams: SimTeam[], runs = 3000, seed = 7): SimResul
   const played = new Uint8Array(15);
   for (let i = 0; i < runs; i++) {
     const ga = new Map<string, number>();
-    for (const k of keys) ga.set(k, poisson(lambda.get(k) ?? 0, r));
+    // Always draw, then override, so forced and baseline runs use the same random numbers.
+    for (const k of keys) {
+      const n = poisson(lambda.get(k) ?? 0, r);
+      ga.set(k, zeroGa.has(k) ? 0 : n + (addGa[k] ?? 0));
+    }
     teams.forEach((t, ti) => {
       t.players.forEach((p, j) => {
-        let total = p.current;
-        let pl = p.playedAlready;
+        let total = p.current + (extra[p.id] ?? 0);
+        let pl = p.playedAlready || p.id in extra;
+        const force = mustPlay.has(p.id);
         for (const rem of p.remaining) {
-          const [x, didPlay] = samplePart(rem, p.pos, ga.get(rem.key) ?? 0, r);
+          const [x, didPlay] = samplePart(rem, p.pos, ga.get(rem.key) ?? 0, r, force, noScoring.has(rem.key));
           total += x;
           pl = pl || didPlay;
         }

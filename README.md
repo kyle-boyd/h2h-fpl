@@ -25,7 +25,12 @@ Behind an HTTPS proxy (e.g. a sandbox), Node's fetch needs `NODE_USE_ENV_PROXY=1
       Not yet checked against a real live gameweek.
 - [x] Step 3: prep mode. Likely XIs from last gameweek (or the pre-Free-Hit team), captain + one transfer
       what-if saved in localStorage, differential finder, opponent weak spots, league stakes, deep links to FPL.
-- [~] Step 4: win chance is done (simulation, below). What-if taps in live mode not started.
+- [x] Step 4: win chance (simulation, below) and the live what-if tap. In live mode every player with something
+      left to play has a "What if?" button: pick scores / assists / clean sheet (several can be stacked) and the
+      simulation re-runs in the browser (~10 ms) to show the new projected finals and win chance. Knock-on effects
+      are included: a goal means the other team conceded (their keeper and defenders lose the clean sheet), a clean
+      sheet covers the whole defence and stops the other team's attackers scoring. Impossible combinations are
+      disabled (a clean sheet for a team that concedes in the scenario).
 - [x] Step 5: review mode and season page.
       Review (finished gameweeks): what decided it in one line (the biggest factor in the winner's favour, and
       whether it alone flipped the result), best and worst picks each side with expected points, and a luck check:

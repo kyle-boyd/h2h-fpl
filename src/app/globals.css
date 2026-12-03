@@ -208,3 +208,13 @@ table.matrix { border-collapse: separate; border-spacing: 2px; font-size: 12px; 
 .season-summary { margin: 0 0 10px; font-size: 14px; }
 .tbl.my-season { table-layout: auto; max-width: 720px; }
 .season-link { color: #cbd5e1; border: 1px solid #3a3e46; border-radius: 6px; padding: 5px 12px; text-decoration: none; }
+
+/* ---------- what if ---------- */
+.whatif-btn { margin-left: 6px; font-size: 11px; font-weight: 600; padding: 1px 6px; border-radius: 4px; border: 1px solid var(--focus); background: #fff; color: var(--focus); cursor: pointer; }
+.whatif-btn[aria-expanded="true"], .whatif-btn.active { background: var(--focus); color: #fff; }
+.whatif-drawer { grid-column: 1 / -1; background: #fff; border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; margin-top: 4px; }
+.whatif-kinds { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 6px; }
+.whatif-kinds button { padding: 5px 10px; border-radius: 6px; border: 1px solid var(--line); background: var(--panel); cursor: pointer; }
+.whatif-kinds button[aria-pressed="true"] { border-color: var(--focus); background: #ede9fe; font-weight: 600; }
+.whatif-kinds button:disabled { opacity: 0.45; cursor: not-allowed; }
+.whatif-result .facts li { padding: 4px 0; }

@@ -2,6 +2,7 @@ import type { MatchupView } from "@/lib/matchup";
 import { positionShort, type ScoredPick } from "@/lib/fpl/score";
 import { formatChance } from "@/lib/fpl/sim";
 import PlayerRow, { Badges } from "./PlayerRow";
+import { WhatIfDrawer, WhatIfToggle } from "./WhatIf";
 
 const sum = (ps: ScoredPick[]) => ps.reduce((s, p) => s + p.contribution, 0);
 const signed = (n: number) => (n > 0 ? `+${n}` : n < 0 ? `−${Math.abs(n)}` : "0");
@@ -140,10 +141,12 @@ export default function MatchupPanel({ view, finished }: { view: MatchupView; fi
               {mine.name} <span className="small muted">{mine.teamShort}</span>
               {mine.isCaptain && <span className="badge" title="Your captain">You C</span>}
               {theirs.isCaptain && <span className="badge" title="Their captain">Their C</span>}
+              <WhatIfToggle playerId={mine.playerId} name={mine.name} row={`shared:${mine.playerId}`} />
             </span>
             <span className="c num">{mine.contribution}</span>
             <span className="c num">{theirs.contribution}</span>
             <span className={`c num ${net > 0 ? "net-pos" : net < 0 ? "net-neg" : ""}`}>{signed(net)}</span>
+            <WhatIfDrawer playerId={mine.playerId} row={`shared:${mine.playerId}`} />
           </div>
         ))}
         {g.shared.length === 0 && <p className="muted small">No players in common.</p>}

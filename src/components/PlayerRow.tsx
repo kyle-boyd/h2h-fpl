@@ -1,4 +1,5 @@
 import { positionShort, type ScoredPick } from "@/lib/fpl/score";
+import { WhatIfDrawer, WhatIfToggle } from "./WhatIf";
 
 const LABELS: Record<string, string> = {
   minutes: "Minutes played",
@@ -57,6 +58,7 @@ export default function PlayerRow({ p, side }: { p: ScoredPick; side: "me" | "th
         <div className="nm">
           {p.name} <span className="muted small">{p.teamShort}</span>
           <Badges p={p} />
+          <WhatIfToggle playerId={p.playerId} name={p.name} row={`${side}:${p.playerId}`} />
         </div>
         <details className="explain">
           <summary className="sub">{fixtureText(p)}</summary>
@@ -80,6 +82,7 @@ export default function PlayerRow({ p, side }: { p: ScoredPick; side: "me" | "th
       <span className="pts num" aria-label={`${side === "bench" ? p.points : p.contribution} points`}>
         {side === "bench" ? p.points : p.contribution}
       </span>
+      <WhatIfDrawer playerId={p.playerId} row={`${side}:${p.playerId}`} />
     </div>
   );
 }

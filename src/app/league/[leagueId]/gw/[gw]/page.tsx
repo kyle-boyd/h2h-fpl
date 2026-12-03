@@ -7,6 +7,7 @@ import { LeagueColumn, ScoreFacts, SwitchTeamLink } from "@/components/SideColum
 import PrepView from "@/components/PrepView";
 import ReviewSummary from "@/components/ReviewSummary";
 import TopBar from "@/components/TopBar";
+import { WhatIfProvider, WhatIfSummary } from "@/components/WhatIf";
 import { loadMatchup, ViewError, type MatchupView } from "@/lib/matchup";
 import type { ModeParam } from "@/lib/urls";
 
@@ -81,6 +82,7 @@ export default async function Page({ params, searchParams }: { params: Params; s
   return (
     <>
       {top}
+      <WhatIfProvider data={mode === "live" ? view.whatIf : null}>
       <main className="grid">
         <aside className="col-left">
           <LeagueColumn view={view} entry={entry} />
@@ -133,6 +135,7 @@ export default async function Page({ params, searchParams }: { params: Params; s
           {mode !== "prep" && hasPicks ? (
             <>
               {mode === "review" && view.event.finished && <ReviewSummary view={view} />}
+              {mode === "live" && view.whatIf && <WhatIfSummary />}
               <BiggestSwings view={view} live={view.autoMode === "live"} />
               <ScoreFacts view={view} />
             </>
@@ -143,6 +146,7 @@ export default async function Page({ params, searchParams }: { params: Params; s
         </>
         )}
       </main>
+      </WhatIfProvider>
     </>
   );
 }
