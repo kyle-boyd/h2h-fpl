@@ -83,3 +83,23 @@ export function allPlay(score: number, others: number[]) {
   }
   return { beat, drew, lost: others.length - beat - drew, of: others.length };
 }
+
+/** Plain-words label for how expected a result was, from the win chance at the deadline. */
+export function luckWord(p: number, diff: number): string {
+  if (diff === 0) return p > 0.65 ? "A draw you were expected to win" : p < 0.35 ? "A draw you were expected to lose" : "A draw in a close call";
+  if (diff > 0) return p < 0.35 ? "Lucky win" : p < 0.65 ? "Won a coin flip" : "Expected win";
+  return p > 0.65 ? "Unlucky loss" : p > 0.35 ? "Lost a coin flip" : "Expected loss";
+}
+
+/** One-line written summary of a finished matchup, built only from numbers we can check. */
+export function summaryLine(me: ScoredTeam, them: ScoredTeam, g: MatchupGroups, kickoffWin: number | null): { kicker: string; text: string } {
+  const diff = me.netPoints - them.netPoints;
+  const { line } = decider(me, them, g);
+  const result = diff > 0 ? "You won" : diff < 0 ? "You lost" : "Draw";
+  if (kickoffWin === null) return { kicker: result, text: line };
+  const pct = Math.round(kickoffWin * 100);
+  return {
+    kicker: `${luckWord(kickoffWin, diff)} · ${pct}% to win at the deadline`,
+    text: line,
+  };
+}

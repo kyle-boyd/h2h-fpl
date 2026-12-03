@@ -38,27 +38,36 @@ export function swings(view: MatchupView): Swing[] {
 
 export default function BiggestSwings({ view, live }: { view: MatchupView; live: boolean }) {
   const list = swings(view).slice(0, 8);
+  const max = Math.max(1, ...list.map((s) => Math.abs(s.effect)));
   return (
     <section className="panel" aria-label="Biggest swings">
-      <h2>Biggest swings</h2>
+      <h2>Biggest swings <span>you → · ← them</span></h2>
       {list.length === 0 ? (
-        <p className="muted small">Nothing has moved the gap yet.</p>
+        <p className="muted small" style={{ margin: 0 }}>Nothing has moved the gap yet.</p>
       ) : (
-        <ul className="facts">
-          {list.map((s) => (
-            <li key={s.key}>
-              <span>
-                <span style={{ color: "var(--ink)", fontWeight: 600 }}>{s.name}</span>{" "}
-                <span className="small">· {s.detail}{s.provisional ? " · incl. provisional bonus" : ""}{live && s.stillToPlay ? " · still playing" : ""}</span>
-              </span>
-              <span className={`num ${s.effect > 0 ? "net-pos" : "net-neg"}`} style={{ whiteSpace: "nowrap" }}>
-                {s.effect > 0 ? `+${s.effect} you` : `+${-s.effect} them`}
-              </span>
-            </li>
-          ))}
-        </ul>
+        <div>
+          {list.map((s) => {
+            const w = (Math.abs(s.effect) / max) * 40; // % of the track, per side
+            const mine = s.effect > 0;
+            const label = `${s.name}: ${mine ? `+${s.effect} to you` : `+${-s.effect} to them`}, ${s.detail}`;
+            return (
+              <div key={s.key} className="sw" title={label}>
+                <span className="sw-lbl">
+                  <span style={{ fontWeight: 600 }}>{s.name}</span>{" "}
+                  <small>· {s.detail}{s.provisional ? " · incl. provisional bonus" : ""}{live && s.stillToPlay ? " · still playing" : ""}</small>
+                </span>
+                <span className="sw-track" role="img" aria-label={label}>
+                  <span className={`sw-fill ${mine ? "me" : "them"}`} style={{ width: `${w}%` }} />
+                  <span className="sw-val num" style={mine ? { left: `calc(50% + ${w}% + 5px)`, color: "var(--me)" } : { right: `calc(50% + ${w}% + 5px)`, color: "var(--them)" }}>
+                    {Math.abs(s.effect)}
+                  </span>
+                </span>
+              </div>
+            );
+          })}
+        </div>
       )}
-      <p className="small muted">Shared players only count here when the multiplier differs.</p>
+      <p className="small muted" style={{ margin: "8px 0 0" }}>Shared players only count here when the multiplier differs.</p>
     </section>
   );
 }

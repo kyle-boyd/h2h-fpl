@@ -1,14 +1,8 @@
 import type { MatchupView } from "@/lib/matchup";
-import { bestWorst, decider } from "@/lib/review";
+import { bestWorst, luckWord } from "@/lib/review";
 import type { ScoredPick } from "@/lib/fpl/score";
 import { formatChance } from "@/lib/fpl/sim";
 
-function luckWord(p: number, diff: number): string {
-  if (diff === 0) return p > 0.65 ? "A draw you were expected to win" : p < 0.35 ? "A draw you were expected to lose" : "A draw in a close call";
-  const won = diff > 0;
-  if (won) return p < 0.35 ? "Lucky win" : p < 0.65 ? "Won a coin flip" : "Expected win";
-  return p > 0.65 ? "Unlucky loss" : p > 0.35 ? "Lost a coin flip" : "Expected loss";
-}
 
 function PickList({ title, picks, expected }: { title: string; picks: ScoredPick[]; expected: Record<number, number> }) {
   return (
@@ -35,7 +29,6 @@ export default function ReviewSummary({ view }: { view: MatchupView }) {
   const me = m.me.team!;
   const them = m.them.team!;
   const diff = me.netPoints - them.netPoints;
-  const { line } = decider(me, them, m.groups!);
   const r = view.review;
   const mine = bestWorst(me);
   const theirs = bestWorst(them);
@@ -43,10 +36,7 @@ export default function ReviewSummary({ view }: { view: MatchupView }) {
 
   return (
     <section className="panel" aria-label="Review">
-      <h2>What decided it</h2>
-      <p className="decider">{line}</p>
-
-      <h3>Luck check</h3>
+      <h2>Luck check</h2>
       {r?.kickoff ? (
         <>
         <ul className="facts">

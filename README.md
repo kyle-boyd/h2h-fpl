@@ -35,7 +35,8 @@ Behind an HTTPS proxy (e.g. a sandbox), Node's fetch needs `NODE_USE_ENV_PROXY=1
       with who plays in it on each side and the points expected from it after autosubs and captaincy. A separate row
       covers points not tied to a match (a bench player who already scored coming on), so score now + still to come
       = projected final.
-- [x] Form panel (left column): each team's last 5 results before the gameweek shown, and average score.
+- [x] Form: each team's last 5 results before the gameweek shown, as pills in the table (W-D-L and points scored
+      are in the hover title).
 - [x] Step 5: review mode and season page.
       Review (finished gameweeks): what decided it in one line (the biggest factor in the winner's favour, and
       whether it alone flipped the result), best and worst picks each side with expected points, and a luck check:
@@ -64,6 +65,12 @@ Backtest GW6–12 (trained only on earlier weeks, against the original pre-autos
 matchup calls 24.5 vs 25.5 of 42 (within noise). The 80% range covered 77% of actual scores.
 Known simplification: a player on the pitch is assumed to stay on to full time.
 
+- [x] UI refresh: "versus" layout. Hero with big scores and a tug-of-war bar from the centre line (dashed box =
+      likely final range), the win chance under it, and in review a one-line written summary of what decided it.
+      Differentials as a mirrored chart by position with the gap equation above it. Light and dark themes (follows
+      the system, sun/moon toggle overrides it, saved in localStorage). Colours checked for contrast and
+      colour-blind separation in both themes.
+
 ## Code map
 
 - `src/lib/fpl/client.ts`: server-only FPL fetch with caching and backoff
@@ -74,6 +81,8 @@ Known simplification: a player on the pitch is assumed to stay on to full time.
 - `src/lib/review.ts`: what decided a matchup, best/worst picks, all-play (pure)
 - `src/lib/season.ts`: season results matrix, positions over time, luck
 - `src/lib/matchup.ts`: joins the calls into one matchup view
+- `src/components/VersusHero.tsx`: score hero shared by prep, live and review
+- `src/components/ThemeToggle.tsx`: light/dark override
 - `src/app/api/matchup`: JSON endpoint for client polling (step 2)
 
 ## Notes
