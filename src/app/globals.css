@@ -39,10 +39,10 @@
   --chip: #7c3aed;
 
   --shadow: 0 1px 2px rgba(15, 23, 42, 0.05), 0 1px 1px rgba(15, 23, 42, 0.03);
-  --hero-glow: radial-gradient(90% 160% at 0% 0%, rgba(37, 99, 235, 0.14), transparent 55%),
-    radial-gradient(90% 160% at 100% 0%, rgba(234, 88, 12, 0.13), transparent 55%);
-  --page-glow: radial-gradient(60% 420px at 30% 0%, rgba(37, 99, 235, 0.06), transparent 70%),
-    radial-gradient(60% 420px at 70% 0%, rgba(234, 88, 12, 0.05), transparent 70%);
+  --hero-glow: radial-gradient(90% 160% at 0% 0%, rgba(37, 99, 235, 0.08), transparent 55%),
+    radial-gradient(90% 160% at 100% 0%, rgba(234, 88, 12, 0.07), transparent 55%);
+  --page-glow: radial-gradient(60% 420px at 30% 0%, rgba(37, 99, 235, 0.04), transparent 70%),
+    radial-gradient(60% 420px at 70% 0%, rgba(234, 88, 12, 0.03), transparent 70%);
   --hatch: repeating-linear-gradient(45deg, var(--line) 0 5px, transparent 5px 10px);
 }
 
