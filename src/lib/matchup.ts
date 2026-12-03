@@ -17,7 +17,7 @@ import {
 } from "./fpl/parse";
 import { provisionalBonus } from "./fpl/bonus";
 import { type BasePick, type PlayerProj } from "./fpl/project";
-import { simulateTeams, winChance, type SimTeam } from "./fpl/sim";
+import { marginStats, simulateTeams, winChance, type SimTeam } from "./fpl/sim";
 import { kickoffSimTeam, liveSimTeam, loadModel, matchClock, playerProjections } from "./projections";
 import { allPlay } from "./review";
 import { leagueStakes, liveTable, modeFor, type Stake, type LiveMatch, type TableRow } from "./table";
@@ -58,11 +58,13 @@ export interface MatchupView {
   projectedFinal: {
     me: { mean: number; p10: number; p90: number };
     them: { mean: number; p10: number; p90: number };
+    /** Final margin, you minus them, from the same simulated games. */
+    margin: { mean: number; p10: number; p90: number };
     winChance: number;
   } | null;
   /** Review: projection at the deadline with the teams actually picked, vs what happened. */
   review: {
-    kickoff: { me: { mean: number; p10: number; p90: number }; them: { mean: number; p10: number; p90: number }; winChance: number } | null;
+    kickoff: { me: { mean: number; p10: number; p90: number }; them: { mean: number; p10: number; p90: number }; margin: { mean: number; p10: number; p90: number }; winChance: number } | null;
     /** Your score against every other team's this week. */
     allPlay: { beat: number; drew: number; lost: number; of: number };
     /** Expected points per player at the deadline (both sides' picks). */
@@ -347,7 +349,7 @@ export async function loadMatchup(leagueId: number, gw: number, entryId: number 
         p10: Math.round(x.p10),
         p90: Math.round(x.p90),
       });
-      projectedFinal = { me: sum(a), them: sum(b), winChance: Math.round(winChance(a, b) * 100) / 100 };
+      projectedFinal = { me: sum(a), them: sum(b), margin: sum(marginStats(a, b)), winChance: Math.round(winChance(a, b) * 100) / 100 };
       whatIf = { teams, players: whatIfPlayers(me.team, them.team, teams, fixtures, boot), runs: RUNS, seed: gw };
       stillToPlay = buildStillToPlay(me.team, them.team, a.byKey, b.byKey, fixtures, liveData, boot);
       const keySum = (x: Record<string, number>) => Object.values(x).reduce((s, v) => s + v, 0);
@@ -370,7 +372,7 @@ export async function loadMatchup(leagueId: number, gw: number, entryId: number 
         x.entry2.id !== entryId && x.entry2.id !== null ? x.live2 : null,
       ]).filter((x): x is number => x !== null);
       review = {
-        kickoff: gws.length ? { me: sum(a), them: sum(b), winChance: Math.round(winChance(a, b) * 100) / 100 } : null,
+        kickoff: gws.length ? { me: sum(a), them: sum(b), margin: sum(marginStats(a, b)), winChance: Math.round(winChance(a, b) * 100) / 100 } : null,
         allPlay: allPlay(me.team.netPoints, others),
         expected,
         basedOnGws: gws.length,

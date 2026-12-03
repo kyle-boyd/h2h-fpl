@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import LocalTime, { LONG } from "./LocalTime";
 import VersusHero from "./VersusHero";
 import { projectTeam, simTeamFromProj, type PlayerProj, type ProjRow, type ProjTeam } from "@/lib/fpl/project";
-import { formatChance, simulateTeams, winChance } from "@/lib/fpl/sim";
+import { formatChance, marginStats, simulateTeams, winChance } from "@/lib/fpl/sim";
 import type { PrepData } from "@/lib/matchup";
 import { readStorage, writeStorage } from "@/lib/urls";
 
@@ -118,7 +118,7 @@ export default function PrepView({
       2500,
       gw,
     );
-    return { me: a, them: b, win: winChance(a, b), baseWin: winChance(c, b), baseMean: c.mean };
+    return { me: a, them: b, margin: marginStats(a, b), win: winChance(a, b), baseWin: winChance(c, b), baseMean: c.mean };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [prep, players, plan.captainId, transferKey, gw]);
 
@@ -176,20 +176,17 @@ export default function PrepView({
     <div className="prep-span">
       <div>
         <VersusHero
-          projected
+          margin={sims.margin}
+          marginLabel="Projected margin"
           me={{
             name: meName,
             sub: <>Likely XI from GW {prep.me.fromGw}</>,
             score: Math.round(sims.me.mean),
-            bar: Math.round(sims.me.mean),
-            range: { p10: Math.round(sims.me.p10), p90: Math.round(sims.me.p90) },
           }}
           them={{
             name: themName,
             sub: <>{themManager} · likely XI from GW {prep.them.fromGw}</>,
             score: Math.round(sims.them.mean),
-            bar: Math.round(sims.them.mean),
-            range: { p10: Math.round(sims.them.p10), p90: Math.round(sims.them.p90) },
           }}
           verdict={
             <>
@@ -204,7 +201,7 @@ export default function PrepView({
           }
           axis={{
             left: <>Likely <b>{sims.me.p10.toFixed(0)}–{sims.me.p90.toFixed(0)}</b></>,
-            center: "Faded bar = projected score · dashed box = likely range (80% of simulations)",
+            center: "Faded bar = projected margin · band = likely margin (80% of simulations)",
             right: <>Likely <b>{sims.them.p10.toFixed(0)}–{sims.them.p90.toFixed(0)}</b></>,
           }}
         />

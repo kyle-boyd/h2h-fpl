@@ -215,15 +215,34 @@ button, select, input { font: inherit; color: inherit; }
 .vs-verdict { margin-top: 8px; font: 700 13px var(--font-score), sans-serif; letter-spacing: 0.14em; text-transform: uppercase; color: var(--muted); }
 .vs-verdict b { color: var(--ink); }
 
-.tug { position: relative; height: 54px; margin: 18px 0 6px; }
-.tug-bar { position: absolute; top: 12px; height: 30px; display: flex; align-items: center; font: 700 15px var(--font-display), sans-serif; }
-.tug-bar.me { right: 50%; background: var(--me); color: var(--on-me); border-radius: 8px 0 0 8px; justify-content: flex-start; padding-left: 10px; }
-.tug-bar.them { left: 50%; margin-left: 2px; background: var(--them); color: var(--on-them); border-radius: 0 8px 8px 0; justify-content: flex-end; padding-right: 10px; }
-.tug-bar.projected { opacity: 0.38; }
-.tug-zone { position: absolute; top: 8px; height: 38px; border: 2px dashed; border-radius: 10px; background: color-mix(in srgb, var(--faint) 12%, transparent); pointer-events: none; }
-.tug-zone.me { border-color: var(--me); }
-.tug-zone.them { border-color: var(--them); }
-.tug-mid { position: absolute; left: 50%; top: 2px; bottom: 2px; width: 2px; margin-left: -1px; background: var(--ink); border-radius: 1px; }
+/* tug-of-war rope: centre = level, bar pulls towards the leader, band = likely final margin */
+.rope { position: relative; height: 92px; margin: 10px 4px 2px; }
+.rope-end { position: absolute; top: 76px; font: 700 11px var(--font-score), sans-serif; letter-spacing: 0.14em; text-transform: uppercase; }
+.rope-end.me { left: 0; color: var(--me); } .rope-end.them { right: 0; color: var(--them); }
+.rope-half { position: absolute; top: 46px; height: 4px; margin-top: -2px; }
+.rope-half.me { left: 0; right: 50%; background: linear-gradient(to left, var(--line), color-mix(in srgb, var(--me) 35%, var(--line))); border-radius: 2px 0 0 2px; }
+.rope-half.them { left: 50%; right: 0; background: linear-gradient(to right, var(--line), color-mix(in srgb, var(--them) 35%, var(--line))); border-radius: 0 2px 2px 0; }
+.rope-tick { position: absolute; top: 40px; width: 1px; height: 12px; background: var(--line-strong); }
+.rope-tick span { position: absolute; top: 34px; left: 0; transform: translateX(-50%); font-size: 11px; color: var(--faint); font-variant-numeric: tabular-nums; }
+.rope-band { position: absolute; top: 30px; height: 32px; pointer-events: none; }
+.rope-band.me { background: color-mix(in srgb, var(--me) 16%, transparent); border: 1.5px dashed color-mix(in srgb, var(--me) 65%, transparent); border-right: 0; border-radius: 10px 0 0 10px; }
+.rope-band.them { background: color-mix(in srgb, var(--them) 16%, transparent); border: 1.5px dashed color-mix(in srgb, var(--them) 65%, transparent); border-left: 0; border-radius: 0 10px 10px 0; }
+.rope-band-hit { position: absolute; top: 30px; height: 32px; }
+.rope-bar { position: absolute; top: 38px; height: 16px; }
+.rope-bar.me { background: var(--me); border-radius: 8px 0 0 8px; }
+.rope-bar.them { background: var(--them); border-radius: 0 8px 8px 0; }
+.rope-bar.projected { opacity: 0.45; }
+.rope-mid { position: absolute; left: 50%; top: 24px; height: 44px; width: 2px; margin-left: -1px; background: var(--ink); border-radius: 1px; }
+.rope-ring { position: absolute; top: 46px; width: 14px; height: 14px; transform: translate(-50%, -50%); border-radius: 50%; background: var(--panel); border: 3px solid var(--ink); }
+.rope-knot { position: absolute; top: 46px; width: 22px; height: 22px; transform: translate(-50%, -50%); border-radius: 50%; box-shadow: 0 0 0 3px var(--panel); }
+.rope-knot.me { background: var(--me); color: var(--me); } .rope-knot.them { background: var(--them); color: var(--them); }
+.rope-knot.level { background: var(--ink); color: var(--ink); }
+.rope-knot.projected { background: var(--panel); border: 4px solid currentColor; }
+.rope-knot.live::after { content: ""; position: absolute; inset: 0; border-radius: 50%; animation: dotpulse 1.8s ease-out infinite; }
+@keyframes dotpulse { 0% { box-shadow: 0 0 0 0 color-mix(in srgb, currentColor 55%, transparent); } 100% { box-shadow: 0 0 0 12px transparent; } }
+@media (prefers-reduced-motion: reduce) { .rope-knot.live::after { animation: none; } }
+.rope-num { position: absolute; top: 2px; transform: translateX(-50%); font: 700 17px/1 var(--font-display), sans-serif; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.rope-num.me { color: var(--me); } .rope-num.them { color: var(--them); } .rope-num.level { color: var(--ink); }
 .tug-axis { display: flex; justify-content: space-between; gap: 12px; font-size: 12px; color: var(--muted); }
 .tug-axis .c { text-align: center; }
 .tug-axis b { color: var(--ink); font-weight: 600; }

@@ -269,6 +269,16 @@ export function winChance(a: SimResult, b: SimResult): number {
   return w / n;
 }
 
+/** Spread of the final margin (A minus B) from paired samples: not the same as subtracting the two ranges. */
+export function marginStats(a: SimResult, b: SimResult): { mean: number; p10: number; p90: number } {
+  const n = Math.min(a.samples.length, b.samples.length);
+  const d = new Float64Array(n);
+  for (let i = 0; i < n; i++) d[i] = a.samples[i] - b.samples[i];
+  d.sort();
+  const q = (x: number) => d[Math.min(n - 1, Math.floor(x * n))];
+  return { mean: a.mean - b.mean, p10: q(0.1), p90: q(0.9) };
+}
+
 /** Win chance as text; never claims certainty from a simulation. */
 export function formatChance(p: number): string {
   if (p >= 0.995) return ">99%";
