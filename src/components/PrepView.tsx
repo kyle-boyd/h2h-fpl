@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import LocalTime, { LONG } from "./LocalTime";
+import VersusHero from "./VersusHero";
 import { projectTeam, simTeamFromProj, type PlayerProj, type ProjRow, type ProjTeam } from "@/lib/fpl/project";
 import { formatChance, simulateTeams, winChance } from "@/lib/fpl/sim";
 import type { PrepData } from "@/lib/matchup";
@@ -174,41 +175,47 @@ export default function PrepView({
   return (
     <div className="prep-span">
       <div>
-        <section className="panel" aria-label="Projected matchup">
-          <div className="hero">
-            <div className="side me">
-              <span className="tag me">You</span>
-              <span className="team">{meName}</span>
-              <span className="muted small">Likely XI from GW {prep.me.fromGw}</span>
-              <span className="score num">{sims.me.mean.toFixed(0)}</span>
-              <span className="toplay num">projected · likely {sims.me.p10.toFixed(0)}–{sims.me.p90.toFixed(0)}</span>
-            </div>
-            <div className="mid">
-              <div className="result">
-                {sims.win >= 0.6 ? "You're favourite" : sims.win <= 0.4 ? "They're favourite" : "Close to a coin flip"}
-              </div>
-              <div className="winchance num">
-                <strong>{formatChance(sims.win)}</strong> chance you win
-              </div>
-              <div className="gap num">gap about {Math.abs(sims.me.mean - sims.them.mean).toFixed(0)}</div>
-            </div>
-            <div className="side them">
-              <span className="tag them">Opponent</span>
-              <span className="team">{themName}</span>
-              <span className="muted small">{themManager} · likely XI from GW {prep.them.fromGw}</span>
-              <span className="score num">{sims.them.mean.toFixed(0)}</span>
-              <span className="toplay num">projected · likely {sims.them.p10.toFixed(0)}–{sims.them.p90.toFixed(0)}</span>
-            </div>
-          </div>
-          <p className="notice small" style={{ marginTop: 12, marginBottom: 0 }}>
-            <strong>Likely, not locked.</strong> Both teams are last gameweek&apos;s picks; transfers and captain changes made
-            since are not public until the deadline. Projections come from each player&apos;s chance of starting, expected goals
-            and assists, their team&apos;s chance of a clean sheet against this opponent, and bonus and defensive rates, using GW{" "}
-            {prep.windowGws.length ? `${prep.windowGws[0]}–${prep.windowGws[prep.windowGws.length - 1]}` : "—"} (recent weeks count
-            more). &ldquo;Likely&rdquo; ranges cover 80% of 2,500 simulated gameweeks.
-            {prep.them.note && <> {prep.them.note}</>}
-          </p>
-        </section>
+        <VersusHero
+          projected
+          me={{
+            name: meName,
+            sub: <>Likely XI from GW {prep.me.fromGw}</>,
+            score: Math.round(sims.me.mean),
+            bar: Math.round(sims.me.mean),
+            range: { p10: Math.round(sims.me.p10), p90: Math.round(sims.me.p90) },
+          }}
+          them={{
+            name: themName,
+            sub: <>{themManager} · likely XI from GW {prep.them.fromGw}</>,
+            score: Math.round(sims.them.mean),
+            bar: Math.round(sims.them.mean),
+            range: { p10: Math.round(sims.them.p10), p90: Math.round(sims.them.p90) },
+          }}
+          verdict={
+            <>
+              {sims.win >= 0.6 ? "You're favourite" : sims.win <= 0.4 ? "They're favourite" : "Close to a coin flip"} · projected
+            </>
+          }
+          center={
+            <span className="winline" title="Share of 2,500 simulated gameweeks that you win (draws count half)">
+              <span className="pct" style={{ color: sims.win >= 0.5 ? "var(--me)" : "var(--them)" }}>{formatChance(sims.win)}</span>
+              <span className="lbl">chance you win</span>
+            </span>
+          }
+          axis={{
+            left: <>Likely <b>{sims.me.p10.toFixed(0)}–{sims.me.p90.toFixed(0)}</b></>,
+            center: "Faded bar = projected score · dashed box = likely range (80% of simulations)",
+            right: <>Likely <b>{sims.them.p10.toFixed(0)}–{sims.them.p90.toFixed(0)}</b></>,
+          }}
+        />
+        <p className="notice small" style={{ marginTop: 12 }}>
+          <strong>Likely, not locked.</strong> Both teams are last gameweek&apos;s picks; transfers and captain changes made
+          since are not public until the deadline. Projections come from each player&apos;s chance of starting, expected goals
+          and assists, their team&apos;s chance of a clean sheet against this opponent, and bonus and defensive rates, using GW{" "}
+          {prep.windowGws.length ? `${prep.windowGws[0]}–${prep.windowGws[prep.windowGws.length - 1]}` : "—"} (recent weeks count
+          more).
+          {prep.them.note && <> {prep.them.note}</>}
+        </p>
 
         <section className="panel" aria-label="Your plan">
           <h2>Your plan for GW {gw}</h2>

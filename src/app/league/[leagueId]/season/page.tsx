@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import SavedEntryRedirect from "@/components/SavedEntryRedirect";
+import ThemeToggle from "@/components/ThemeToggle";
 import { loadSeason, type SeasonRow } from "@/lib/season";
 import { ViewError } from "@/lib/matchup";
 import { viewHref } from "@/lib/urls";
@@ -39,13 +40,14 @@ export default async function SeasonPage({ params, searchParams }: { params: Par
     <>
       <header className="topbar">
         <Link className="league" href={viewHref(leagueId, view.latestGw, { entry })}>{view.leagueName}</Link>
-        <nav className="modes" aria-label="View">
+        <nav className="seg" aria-label="View">
           <Link href={viewHref(leagueId, view.latestGw, { entry })}>Matchup</Link>
           <Link href="#" aria-current="true">Season</Link>
         </nav>
         <div className="status">
           {view.gws.length ? `GW ${view.gws[0]}–${view.gws.at(-1)}` : "No finished gameweeks yet"}
           {view.liveGw && ` · GW ${view.liveGw} in progress`}
+          <ThemeToggle />
         </div>
       </header>
       {entryRaw === null && <SavedEntryRedirect leagueId={leagueId} validIds={view.rows.map((r) => r.entryId)} />}

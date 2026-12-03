@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, useTransition } from "react";
 import { seasonHref, viewHref, type ModeParam } from "@/lib/urls";
 import LocalTime, { LONG } from "./LocalTime";
+import ThemeToggle from "./ThemeToggle";
 
 interface Props {
   leagueId: number;
@@ -98,13 +99,13 @@ export default function TopBar({ leagueId, leagueName, gw, events, mode, autoMod
     <header className="topbar">
       <Link className="league" href={viewHref(leagueId, gw, { entry })}>{leagueName}</Link>
 
-      <nav className="gwpicker" aria-label="Gameweek">
+      <nav className="seg" aria-label="Gameweek">
         {prev ? (
           <Link href={viewHref(leagueId, prev, { entry })} aria-label={`Previous gameweek, ${prev}`}>←</Link>
         ) : (
           <span className="disabled" aria-hidden="true">←</span>
         )}
-        <label className="small" htmlFor="gw-select" style={{ position: "absolute", left: -9999 }}>Gameweek</label>
+        <label className="sr-only" htmlFor="gw-select">Gameweek</label>
         <select
           id="gw-select"
           value={gw}
@@ -121,7 +122,7 @@ export default function TopBar({ leagueId, leagueName, gw, events, mode, autoMod
         )}
       </nav>
 
-      <nav className="modes" aria-label="Mode">
+      <nav className="seg" aria-label="Mode">
         {(["prep", "live", "review"] as const).map((m) => (
           <Link
             key={m}
@@ -145,7 +146,7 @@ export default function TopBar({ leagueId, leagueName, gw, events, mode, autoMod
         )}
         {autoMode === "live" && (
           <span className="refresh">
-            <span><span className="live-dot" aria-hidden="true" />Live</span>
+            <span className="livepill"><span className="live-dot" aria-hidden="true" />Live</span>
             <span className="small">
               {refreshing ? "Updating…" : <>Updated <LocalTime iso={fetchedAt} opts={SHORT_TIME} fallback="…" /></>}
             </span>
@@ -155,6 +156,7 @@ export default function TopBar({ leagueId, leagueName, gw, events, mode, autoMod
           </span>
         )}
         {autoMode === "review" && <span>Gameweek finished</span>}
+        <ThemeToggle />
       </div>
     </header>
   );

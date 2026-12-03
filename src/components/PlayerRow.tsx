@@ -1,7 +1,7 @@
 import { positionShort, type ScoredPick } from "@/lib/fpl/score";
 import { WhatIfDrawer, WhatIfToggle } from "./WhatIf";
 
-const LABELS: Record<string, string> = {
+export const LABELS: Record<string, string> = {
   minutes: "Minutes played",
   goals_scored: "Goals",
   assists: "Assists",

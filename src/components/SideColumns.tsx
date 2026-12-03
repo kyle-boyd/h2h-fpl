@@ -7,16 +7,18 @@ export function LeagueColumn({ view, entry }: { view: MatchupView; entry: number
   const themId = view.matchup?.them.entryId;
   const started = view.autoMode !== "prep";
   const live = view.autoMode === "live";
+  const formById = new Map(view.form.map((f) => [f.entryId, f.results]));
   return (
     <>
       <section className="panel" aria-label="League table">
         <h2>{view.tableIsLive ? (live ? "Live table" : "Table incl. this week") : "Table"}</h2>
         <table className="tbl">
-          <colgroup><col className="c-rank" /><col /><col className="c-wdl" /><col className="c-for" /><col className="c-pts" /></colgroup>
+          <colgroup><col className="c-rank" /><col /><col className="c-form" /><col className="c-pts" /></colgroup>
           <thead>
             <tr>
               <th>#</th><th className="name">Team</th>
-              <th title="Won-drawn-lost">W-D-L</th><th title="Points scored this season">For</th><th title="League points">Pts</th>
+              <th className="name" title="Last 5 results before this gameweek, oldest first">Form</th>
+              <th title="League points">Pts</th>
             </tr>
           </thead>
           <tbody>
@@ -25,22 +27,30 @@ export function LeagueColumn({ view, entry }: { view: MatchupView; entry: number
               const w = r.won + (r.liveResult === "W" ? 1 : 0);
               const d = r.drawn + (r.liveResult === "D" ? 1 : 0);
               const l = r.lost + (r.liveResult === "L" ? 1 : 0);
+              const form = formById.get(r.entryId) ?? [];
               return (
                 <tr key={r.entryId} className={r.entryId === entry ? "me" : r.entryId === themId ? "them" : undefined}>
                   <td className="num">{r.liveRank}</td>
-                  <td className="name" title={`${r.entryName} · ${r.playerName}`}>
+                  <td className="name" title={`${r.entryName} · ${r.playerName} · ${w}-${d}-${l} · ${r.livePointsFor} points scored`}>
                     {move !== 0 && (
                       <span className={move > 0 ? "up" : "down"} aria-label={move > 0 ? `up ${move}` : `down ${-move}`}>
                         {move > 0 ? "▲" : "▼"}{" "}
                       </span>
                     )}
                     {r.entryName}
-                    {r.entryId === entry && <span className="small"> (you)</span>}
-                    {r.entryId === themId && <span className="small"> (opp)</span>}
+                    {r.entryId === entry && <span className="sr-only"> (you)</span>}
+                    {r.entryId === themId && <span className="sr-only"> (opponent)</span>}
                   </td>
-                  <td className="num">{w}-{d}-{l}</td>
-                  <td className="num">{r.livePointsFor}</td>
-                  <td className="num"><strong>{r.livePoints}</strong></td>
+                  <td className="form">
+                    <span className="form-pills" aria-label={form.map((x) => RESULT_WORD[x.result]).join(", ") || "No results yet"}>
+                      {form.map((x) => (
+                        <span key={x.gw} className={`form-pill ${x.result}`} aria-hidden="true" title={`GW ${x.gw}: ${RESULT_WORD[x.result]} ${x.pf}–${x.pa} v ${x.opp}`}>
+                          {x.result}
+                        </span>
+                      ))}
+                    </span>
+                  </td>
+                  <td className="num pts">{r.livePoints}</td>
                 </tr>
               );
             })}
@@ -49,7 +59,8 @@ export function LeagueColumn({ view, entry }: { view: MatchupView; entry: number
         <p className="small muted">
           {view.tableIsLive
             ? `Includes GW ${view.gw} results${live ? " as they stand now" : ""}. ▲▼ = change vs FPL's saved table.`
-            : view.autoMode === "review" ? "FPL's current table (not as it stood in this gameweek)." : "FPL's current table."}
+            : view.autoMode === "review" ? "FPL's current table (not as it stood in this gameweek)." : "FPL's current table."}{" "}
+          Hover a team for W-D-L and points scored.
         </p>
       </section>
 
@@ -78,7 +89,6 @@ export function LeagueColumn({ view, entry }: { view: MatchupView; entry: number
         {live && <p className="small muted">Live scores after autosubs and hits. &ldquo;Left&rdquo; = players still to play.</p>}
       </section>
 
-      <FormPanel view={view} entry={entry} themId={themId} />
     </>
   );
 }
@@ -89,7 +99,7 @@ function SideFacts({ side, label, cls, finished }: { side: Side; label: string; 
   const name = (id: number) => t.picks.find((p) => p.playerId === id)?.name ?? `#${id}`;
   return (
     <>
-      <h3><span className={`tag ${cls}`} style={{ padding: "1px 6px", borderRadius: 4, color: "#fff", background: `var(--${cls})` }}>{label}</span> {side.teamName}</h3>
+      <h3><span className={`tag ${cls}`}>{label}</span> {side.teamName}</h3>
       <ul className="facts">
         <li><span>Captain</span><CaptainLine p={cap} /></li>
         {t.captainNote && <li className="small">{t.captainNote}</li>}
@@ -148,40 +158,3 @@ export function SwitchTeamLink({ view }: { view: MatchupView }) {
 }
 
 const RESULT_WORD = { W: "Won", D: "Drew", L: "Lost" } as const;
-
-function FormPanel({ view, entry, themId }: { view: MatchupView; entry: number | null; themId: number | undefined }) {
-  const rows = view.form.filter((r) => r.results.length > 0);
-  if (rows.length === 0) return null;
-  const first = rows[0].results[0]?.gw;
-  const last = rows[0].results.at(-1)?.gw;
-  return (
-    <section className="panel" aria-label="Form">
-      <h2>Form{first !== undefined ? ` · GW ${first}${last !== first ? `–${last}` : ""}` : ""}</h2>
-      <ul className="form-list">
-        {rows.map((r) => (
-          <li key={r.entryId} className={r.entryId === entry ? "me" : r.entryId === themId ? "them" : undefined}>
-            <span className="name" title={r.name}>
-              {r.name}
-              {r.entryId === entry && <span className="small"> (you)</span>}
-              {r.entryId === themId && <span className="small"> (opp)</span>}
-            </span>
-            <span className="pills" aria-label={r.results.map((x) => RESULT_WORD[x.result]).join(", ")}>
-              {r.results.map((x) => (
-                <span
-                  key={x.gw}
-                  className={`form-pill ${x.result}`}
-                  title={`GW ${x.gw}: ${RESULT_WORD[x.result]} ${x.pf}–${x.pa} v ${x.opp}`}
-                  aria-hidden="true"
-                >
-                  {x.result}
-                </span>
-              ))}
-            </span>
-            <span className="num avg" title="Average score over these weeks">{r.avg}</span>
-          </li>
-        ))}
-      </ul>
-      <p className="small muted">Last 5 results before this gameweek, oldest first. Number = average score.</p>
-    </section>
-  );
-}
