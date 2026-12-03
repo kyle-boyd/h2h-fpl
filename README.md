@@ -65,8 +65,9 @@ Backtest GW6–12 (trained only on earlier weeks, against the original pre-autos
 matchup calls 24.5 vs 25.5 of 42 (within noise). The 80% range covered 77% of actual scores.
 Known simplification: a player on the pitch is assumed to stay on to full time.
 
-- [x] UI refresh: "versus" layout. Hero with big scores and both teams on one shared number line (dot = points now,
-      ring = projected final, band = likely final range, so overlap is easy to see), the win chance under it, and in review a one-line written summary of what decided it.
+- [x] UI refresh: "versus" layout. Hero with big scores and a tug-of-war rope: the centre is level, the bar pulls
+      towards whoever leads, a ring marks the projected final margin and a band the likely final margin (taken from the
+      simulated games directly), so a band crossing the centre means the result can still flip, the win chance under it, and in review a one-line written summary of what decided it.
       Differentials as a mirrored chart by position with the gap equation above it. Light and dark themes (follows
       the system, sun/moon toggle overrides it, saved in localStorage). Colours checked for contrast and
       colour-blind separation in both themes.
