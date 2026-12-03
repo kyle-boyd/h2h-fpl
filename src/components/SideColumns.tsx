@@ -77,6 +77,8 @@ export function LeagueColumn({ view, entry }: { view: MatchupView; entry: number
         </ul>
         {live && <p className="small muted">Live scores after autosubs and hits. &ldquo;Left&rdquo; = players still to play.</p>}
       </section>
+
+      <FormPanel view={view} entry={entry} themId={themId} />
     </>
   );
 }
@@ -142,5 +144,44 @@ export function SwitchTeamLink({ view }: { view: MatchupView }) {
       Not your team?{" "}
       <Link href={`${viewHref(view.leagueId, view.gw)}?pick=1`}>Switch team</Link>
     </p>
+  );
+}
+
+const RESULT_WORD = { W: "Won", D: "Drew", L: "Lost" } as const;
+
+function FormPanel({ view, entry, themId }: { view: MatchupView; entry: number | null; themId: number | undefined }) {
+  const rows = view.form.filter((r) => r.results.length > 0);
+  if (rows.length === 0) return null;
+  const first = rows[0].results[0]?.gw;
+  const last = rows[0].results.at(-1)?.gw;
+  return (
+    <section className="panel" aria-label="Form">
+      <h2>Form{first !== undefined ? ` · GW ${first}${last !== first ? `–${last}` : ""}` : ""}</h2>
+      <ul className="form-list">
+        {rows.map((r) => (
+          <li key={r.entryId} className={r.entryId === entry ? "me" : r.entryId === themId ? "them" : undefined}>
+            <span className="name" title={r.name}>
+              {r.name}
+              {r.entryId === entry && <span className="small"> (you)</span>}
+              {r.entryId === themId && <span className="small"> (opp)</span>}
+            </span>
+            <span className="pills" aria-label={r.results.map((x) => RESULT_WORD[x.result]).join(", ")}>
+              {r.results.map((x) => (
+                <span
+                  key={x.gw}
+                  className={`form-pill ${x.result}`}
+                  title={`GW ${x.gw}: ${RESULT_WORD[x.result]} ${x.pf}–${x.pa} v ${x.opp}`}
+                  aria-hidden="true"
+                >
+                  {x.result}
+                </span>
+              ))}
+            </span>
+            <span className="num avg" title="Average score over these weeks">{r.avg}</span>
+          </li>
+        ))}
+      </ul>
+      <p className="small muted">Last 5 results before this gameweek, oldest first. Number = average score.</p>
+    </section>
   );
 }

@@ -18,12 +18,12 @@ import {
 import { provisionalBonus } from "./fpl/bonus";
 import { type BasePick, type PlayerProj } from "./fpl/project";
 import { simulateTeams, winChance, type SimTeam } from "./fpl/sim";
-import { kickoffSimTeam, liveSimTeam, loadModel, playerProjections } from "./projections";
+import { kickoffSimTeam, liveSimTeam, loadModel, matchClock, playerProjections } from "./projections";
 import { allPlay } from "./review";
 import { leagueStakes, liveTable, modeFor, type Stake, type LiveMatch, type TableRow } from "./table";
 export { modeFor };
 export type { LiveMatch, TableRow };
-import { groupMatchup, scoreTeam, type MatchupGroups, type ScoredTeam } from "./fpl/score";
+import { fixtureState, groupMatchup, scoreTeam, type MatchupGroups, type ScoredTeam } from "./fpl/score";
 
 import type { Mode } from "./table";
 export type { Mode };
@@ -70,6 +70,15 @@ export interface MatchupView {
     /** How many earlier gameweeks the projection learned from. */
     basedOnGws: number;
   } | null;
+  /** Live: Premier League matches still to finish that involve either side, in kickoff order. */
+  stillToPlay: StillToPlay[] | null;
+  /**
+   * Live: expected points not tied to a match still to play, e.g. a bench player
+   * who already scored coming on as an autosub, or the armband passing to the vice.
+   */
+  stillToPlayOther: { me: number; them: number } | null;
+  /** Last 5 H2H results per team before this gameweek, oldest first. */
+  form: FormRow[];
   /** Live: simulation inputs so the browser can re-run "what if he scores". */
   whatIf: WhatIfData | null;
   /** Prep mode data (likely XIs from last gameweek). */
@@ -97,6 +106,30 @@ export interface WhatIfPlayer {
   csPossible: boolean;
   playing: boolean;
 }
+export interface StillToPlaySide {
+  players: { id: number; name: string; counts: boolean; multiplier: number }[];
+  /** Expected points still to come from this match, after autosubs and captaincy. */
+  expected: number;
+}
+export interface StillToPlay {
+  fixtureId: number;
+  kickoff: string | null;
+  state: "notStarted" | "playing";
+  minute: number;
+  home: string;
+  away: string;
+  homeScore: number | null;
+  awayScore: number | null;
+  me: StillToPlaySide;
+  them: StillToPlaySide;
+}
+export interface FormRow {
+  entryId: number;
+  name: string;
+  results: { gw: number; result: "W" | "D" | "L"; pf: number; pa: number; opp: string }[];
+  avg: number;
+}
+
 export interface WhatIfData {
   teams: [SimTeam, SimTeam];
   players: WhatIfPlayer[];
@@ -217,6 +250,7 @@ export async function loadMatchup(leagueId: number, gw: number, entryId: number 
     if (hasNext) notes.push("Only the first page of this gameweek's matches is shown.");
 
     const autoMode = modeFor(event);
+    const form = await loadForm(leagueId, gw, standings.startEvent, boot.events, standings.rows);
     const base: MatchupView = {
       leagueId,
       leagueName: standings.leagueName,
@@ -230,6 +264,9 @@ export async function loadMatchup(leagueId: number, gw: number, entryId: number 
       matches: [],
       matchup: null,
       projectedFinal: null,
+      stillToPlay: null,
+      stillToPlayOther: null,
+      form,
       whatIf: null,
       review: null,
       prep: null,
@@ -295,6 +332,8 @@ export async function loadMatchup(leagueId: number, gw: number, entryId: number 
 
     let projectedFinal: MatchupView["projectedFinal"] = null;
     let whatIf: WhatIfData | null = null;
+    let stillToPlay: StillToPlay[] | null = null;
+    let stillToPlayOther: MatchupView["stillToPlayOther"] = null;
     if (autoMode === "live" && me.team && them.team && liveData) {
       const byId = new Map(projPlayers.map((p) => [p.id, p]));
       const teams: [SimTeam, SimTeam] = [
@@ -310,6 +349,13 @@ export async function loadMatchup(leagueId: number, gw: number, entryId: number 
       });
       projectedFinal = { me: sum(a), them: sum(b), winChance: Math.round(winChance(a, b) * 100) / 100 };
       whatIf = { teams, players: whatIfPlayers(me.team, them.team, teams, fixtures, boot), runs: RUNS, seed: gw };
+      stillToPlay = buildStillToPlay(me.team, them.team, a.byKey, b.byKey, fixtures, liveData, boot);
+      const keySum = (x: Record<string, number>) => Object.values(x).reduce((s, v) => s + v, 0);
+      const r1 = (x: number) => Math.round(x * 10) / 10;
+      stillToPlayOther = {
+        me: r1(a.mean - me.team.netPoints - keySum(a.byKey)),
+        them: r1(b.mean - them.team.netPoints - keySum(b.byKey)),
+      };
     }
 
     let review: MatchupView["review"] = null;
@@ -347,6 +393,8 @@ export async function loadMatchup(leagueId: number, gw: number, entryId: number 
     return {
       ...withLive,
       projectedFinal,
+      stillToPlay,
+      stillToPlayOther,
       whatIf,
       review,
       prep,
@@ -373,6 +421,73 @@ export async function loadMatchup(leagueId: number, gw: number, entryId: number 
     }
     throw e;
   }
+}
+
+/** Last 5 finished H2H gameweeks before `gw`, per team (oldest first). Finished weeks are cached a day. */
+async function loadForm(leagueId: number, gw: number, startEvent: number, events: GameEvent[], rows: StandingRow[]): Promise<FormRow[]> {
+  const gws = events.filter((e) => e.finished && e.id < gw && e.id >= startEvent).map((e) => e.id).slice(-5);
+  const weeks = await Promise.all(
+    gws.map(async (k) => {
+      const raw = await fplGet(`/leagues-h2h-matches/league/${leagueId}/?event=${k}`, TTL.picksFinished);
+      return { gw: k, matches: raw ? parseMatches(raw).matches : [] };
+    }),
+  );
+  return rows.map((r) => {
+    const results: FormRow["results"] = [];
+    for (const w of weeks) {
+      const m = w.matches.find((x) => x.entry1.id === r.entryId || x.entry2.id === r.entryId);
+      if (!m) continue;
+      const [a, b] = m.entry1.id === r.entryId ? [m.entry1, m.entry2] : [m.entry2, m.entry1];
+      results.push({ gw: w.gw, result: a.points > b.points ? "W" : a.points < b.points ? "L" : "D", pf: a.points, pa: b.points, opp: b.name });
+    }
+    const avg = results.length ? Math.round(results.reduce((x, y) => x + y.pf, 0) / results.length) : 0;
+    return { entryId: r.entryId, name: r.entryName, results, avg };
+  });
+}
+
+function buildStillToPlay(
+  me: ScoredTeam,
+  them: ScoredTeam,
+  meByKey: Record<string, number>,
+  themByKey: Record<string, number>,
+  fixtures: Fixture[],
+  live: Map<number, LivePlayer>,
+  boot: Bootstrap,
+): StillToPlay[] {
+  const clock = matchClock(live);
+  const side = (t: ScoredTeam, byKey: Record<string, number>, f: Fixture): StillToPlaySide => ({
+    players: t.picks
+      .filter((p) => p.fixtures.some((x) => x.fixtureId === f.id))
+      .sort((a, b) => Number(b.counts) - Number(a.counts) || a.slot - b.slot)
+      .map((p) => ({ id: p.playerId, name: p.name, counts: p.counts, multiplier: p.multiplier })),
+    expected: Math.round(((byKey[`${f.id}:${f.homeTeam}`] ?? 0) + (byKey[`${f.id}:${f.awayTeam}`] ?? 0)) * 10) / 10,
+  });
+  const out: StillToPlay[] = [];
+  for (const f of fixtures) {
+    const st = fixtureState(f);
+    if (st === "done") continue;
+    const m = side(me, meByKey, f);
+    const t = side(them, themByKey, f);
+    if (m.players.length === 0 && t.players.length === 0) continue;
+    out.push({
+      fixtureId: f.id,
+      kickoff: f.kickoff,
+      state: st,
+      minute: clock.get(f.id) ?? f.minutes,
+      home: boot.teams.get(f.homeTeam)?.shortName ?? "?",
+      away: boot.teams.get(f.awayTeam)?.shortName ?? "?",
+      homeScore: f.homeScore,
+      awayScore: f.awayScore,
+      me: m,
+      them: t,
+    });
+  }
+  // In progress first, then by kickoff; unscheduled (postponed) last.
+  return out.sort(
+    (a, b) =>
+      Number(b.state === "playing") - Number(a.state === "playing") ||
+      (a.kickoff ? Date.parse(a.kickoff) : Infinity) - (b.kickoff ? Date.parse(b.kickoff) : Infinity),
+  );
 }
 
 /** Players with something left to play (not subbed off, game not over), from either side. */

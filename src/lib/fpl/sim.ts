@@ -64,6 +64,11 @@ export interface SimResult {
   p10: number;
   p90: number;
   samples: Float64Array;
+  /**
+   * Expected points still to come from each fixture-team key ("fixtureId:teamId"),
+   * after autosubs and captaincy. Excludes points already scored.
+   */
+  byKey: Record<string, number>;
 }
 
 // ---- random helpers (seeded so results don't flicker between refreshes) ----
@@ -176,6 +181,10 @@ export function simulateTeams(teams: SimTeam[], runs = 3000, seed = 7, forced: F
 
   const pts = new Float64Array(15);
   const played = new Uint8Array(15);
+  const mult = new Float64Array(15);
+  // Points sampled from each remaining part, per player, this run.
+  const partPts = teams.map((t) => t.players.map((p) => new Float64Array(p.remaining.length)));
+  const byKey = teams.map(() => new Map<string, number>());
   for (let i = 0; i < runs; i++) {
     const ga = new Map<string, number>();
     // Always draw, then override, so forced and baseline runs use the same random numbers.
@@ -188,25 +197,34 @@ export function simulateTeams(teams: SimTeam[], runs = 3000, seed = 7, forced: F
         let total = p.current + (extra[p.id] ?? 0);
         let pl = p.playedAlready || p.id in extra;
         const force = mustPlay.has(p.id);
-        for (const rem of p.remaining) {
+        p.remaining.forEach((rem, k) => {
           const [x, didPlay] = samplePart(rem, p.pos, ga.get(rem.key) ?? 0, r, force, noScoring.has(rem.key));
+          partPts[ti][j][k] = x;
           total += x;
           pl = pl || didPlay;
-        }
+        });
         pts[j] = total;
         played[j] = pl ? 1 : 0;
       });
-      out[ti][i] = teamScore(t, pts, played);
+      out[ti][i] = teamScore(t, pts, played, mult);
+      const bk = byKey[ti];
+      t.players.forEach((p, j) => {
+        if (!mult[j]) return;
+        p.remaining.forEach((rem, k) => bk.set(rem.key, (bk.get(rem.key) ?? 0) + partPts[ti][j][k] * mult[j]));
+      });
     });
   }
-  return out.map((s) => {
+  return out.map((s, ti) => {
     const sorted = Float64Array.from(s).sort();
     const q = (x: number) => sorted[Math.min(sorted.length - 1, Math.floor(x * sorted.length))];
-    return { mean: s.reduce((a, b) => a + b, 0) / s.length, p10: q(0.1), p90: q(0.9), samples: s };
+    const bk: Record<string, number> = {};
+    for (const [k, v] of byKey[ti]) bk[k] = v / runs;
+    return { mean: s.reduce((a, b) => a + b, 0) / s.length, p10: q(0.1), p90: q(0.9), samples: s, byKey: bk };
   });
 }
 
-function teamScore(t: SimTeam, pts: Float64Array, played: Uint8Array): number {
+/** Team total for one run. Fills `mult` with each player's effective multiplier (0 = not counting). */
+function teamScore(t: SimTeam, pts: Float64Array, played: Uint8Array, mult: Float64Array): number {
   const n = t.players.length;
   const counts = new Uint8Array(n);
   for (let j = 0; j < n; j++) counts[j] = t.benchBoost || j < 11 ? 1 : 0;
@@ -233,7 +251,10 @@ function teamScore(t: SimTeam, pts: Float64Array, played: Uint8Array): number {
   const vi = t.players.findIndex((p) => p.id === t.viceId);
   const capIdx = ci >= 0 && played[ci] ? ci : vi >= 0 && played[vi] && counts[vi] ? vi : -1;
   let total = -t.hits;
-  for (let j = 0; j < n; j++) if (counts[j]) total += pts[j] * (j === capIdx ? t.captainMult : 1);
+  for (let j = 0; j < n; j++) {
+    mult[j] = counts[j] ? (j === capIdx ? t.captainMult : 1) : 0;
+    total += pts[j] * mult[j];
+  }
   return total;
 }
 

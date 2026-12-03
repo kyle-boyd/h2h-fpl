@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import LocalTime, { LONG } from "./LocalTime";
 import { projectTeam, simTeamFromProj, type PlayerProj, type ProjRow, type ProjTeam } from "@/lib/fpl/project";
 import { formatChance, simulateTeams, winChance } from "@/lib/fpl/sim";
 import type { PrepData } from "@/lib/matchup";
@@ -169,9 +170,6 @@ export default function PrepView({
 
   const xiOptions = me.rows.filter((r) => r.counts);
   const viceName = me.rows.find((r) => r.isVice)?.player.name;
-  const deadlineLocal = new Date(deadline).toLocaleString(undefined, {
-    weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit", timeZoneName: "short",
-  });
 
   return (
     <div className="prep-span">
@@ -326,7 +324,7 @@ export default function PrepView({
           <p className="deeplinks">
             <a href="https://fantasy.premierleague.com/transfers" target="_blank" rel="noreferrer">Make transfer on FPL ↗</a>
             <a href="https://fantasy.premierleague.com/my-team" target="_blank" rel="noreferrer">Set captain on FPL ↗</a>
-            <span className="small muted">Deadline {deadlineLocal}</span>
+            <span className="small muted">Deadline <LocalTime iso={deadline} opts={LONG} fallback="…" /></span>
           </p>
         </section>
 

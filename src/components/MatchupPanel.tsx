@@ -2,6 +2,7 @@ import type { MatchupView } from "@/lib/matchup";
 import { positionShort, type ScoredPick } from "@/lib/fpl/score";
 import { formatChance } from "@/lib/fpl/sim";
 import PlayerRow, { Badges } from "./PlayerRow";
+import StillToPlay from "./StillToPlay";
 import { WhatIfDrawer, WhatIfToggle } from "./WhatIf";
 
 const sum = (ps: ScoredPick[]) => ps.reduce((s, p) => s + p.contribution, 0);
@@ -83,6 +84,8 @@ export default function MatchupPanel({ view, finished }: { view: MatchupView; fi
           </div>
         </div>
       </section>
+
+      {!finished && <StillToPlay view={view} />}
 
       <section className="panel" aria-label="Where the gap comes from">
         <h2>Where the gap comes from</h2>

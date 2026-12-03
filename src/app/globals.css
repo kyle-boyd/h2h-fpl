@@ -218,3 +218,37 @@ table.matrix { border-collapse: separate; border-spacing: 2px; font-size: 12px; 
 .whatif-kinds button[aria-pressed="true"] { border-color: var(--focus); background: #ede9fe; font-weight: 600; }
 .whatif-kinds button:disabled { opacity: 0.45; cursor: not-allowed; }
 .whatif-result .facts li { padding: 4px 0; }
+
+/* ---------- still to play ---------- */
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.stp-head, .stp li, .stp-foot { display: grid; grid-template-columns: 150px minmax(0, 1fr) minmax(0, 1fr); gap: 12px; align-items: start; }
+.stp-head { padding: 0 0 4px; border-bottom: 1px solid var(--line); }
+.stp { list-style: none; margin: 0; padding: 0; }
+.stp li { padding: 7px 0; border-bottom: 1px solid var(--line); }
+.stp-fx { display: flex; flex-direction: column; gap: 1px; }
+.stp-side { display: flex; justify-content: space-between; gap: 8px; }
+.stp-names { min-width: 0; }
+.stp-exp { font-weight: 700; white-space: nowrap; }
+.stp-side.me .stp-exp { color: var(--me); }
+.stp-side.them .stp-exp { color: var(--them); }
+.stp-foot { padding: 6px 0 0; font-weight: 700; }
+.stp-foot .num { text-align: right; }
+.live-now { color: var(--bad); font-weight: 600; }
+@media (max-width: 640px) {
+  .stp-head { display: none; }
+  .stp li, .stp-foot { grid-template-columns: minmax(0, 1fr); gap: 4px; }
+}
+
+/* ---------- form ---------- */
+.form-list { list-style: none; margin: 0; padding: 0; }
+.form-list li { display: grid; grid-template-columns: minmax(0, 1fr) auto 28px; gap: 8px; align-items: center; padding: 4px 4px; border-bottom: 1px solid var(--line); }
+.form-list li.me { background: var(--me-soft); }
+.form-list li.them { background: var(--them-soft); }
+.form-list .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.form-list .pills { display: flex; gap: 2px; }
+.form-list .avg { text-align: right; color: var(--muted); }
+.form-pill { display: inline-block; width: 17px; text-align: center; font-size: 10px; font-weight: 800; border-radius: 3px; line-height: 17px; }
+.form-pill.W { background: #dcfce7; color: #166534; }
+.form-pill.D { background: #f3f4f6; color: #374151; }
+.form-pill.L { background: #fee2e2; color: #991b1b; }
+.stp-other { font-weight: 400; border-bottom: 1px solid var(--line); padding-bottom: 6px; }

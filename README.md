@@ -31,6 +31,11 @@ Behind an HTTPS proxy (e.g. a sandbox), Node's fetch needs `NODE_USE_ENV_PROXY=1
       are included: a goal means the other team conceded (their keeper and defenders lose the clean sheet), a clean
       sheet covers the whole defence and stops the other team's attackers scoring. Impossible combinations are
       disabled (a clean sheet for a team that concedes in the scenario).
+- [x] Live "Still to play": every remaining match involving either team, in kickoff order (viewer's timezone),
+      with who plays in it on each side and the points expected from it after autosubs and captaincy. A separate row
+      covers points not tied to a match (a bench player who already scored coming on), so score now + still to come
+      = projected final.
+- [x] Form panel (left column): each team's last 5 results before the gameweek shown, and average score.
 - [x] Step 5: review mode and season page.
       Review (finished gameweeks): what decided it in one line (the biggest factor in the winner's favour, and
       whether it alone flipped the result), best and worst picks each side with expected points, and a luck check:

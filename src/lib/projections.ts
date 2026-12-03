@@ -113,6 +113,17 @@ export function playerProjections(boot: Bootstrap, model: ModelState, fixtures: 
   return out;
 }
 
+/** Match clock per fixture: the most minutes any player has in it (FPL's fixture minute can stall). */
+export function matchClock(live: Map<number, LivePlayer>): Map<number, number> {
+  const clock = new Map<number, number>();
+  for (const p of live.values())
+    for (const x of p.explain) {
+      const m = x.stats.find((s) => s.identifier === "minutes")?.value ?? 0;
+      clock.set(x.fixtureId, Math.max(clock.get(x.fixtureId) ?? 0, m));
+    }
+  return clock;
+}
+
 /**
  * Live: turn a scored team into a simulation input, using the game state of
  * each fixture (time left, score) and of each player (on the pitch, subbed off, unused).
@@ -125,13 +136,7 @@ export function liveSimTeam(
   boot: Bootstrap,
 ): SimTeam {
   const fxById = new Map(fixtures.map((f) => [f.id, f]));
-  // Match clock: the most minutes any player has in that fixture (FPL's fixture minute can stall).
-  const clock = new Map<number, number>();
-  for (const p of live.values())
-    for (const x of p.explain) {
-      const m = x.stats.find((s) => s.identifier === "minutes")?.value ?? 0;
-      clock.set(x.fixtureId, Math.max(clock.get(x.fixtureId) ?? 0, m));
-    }
+  const clock = matchClock(live);
   const ordered = [...team.picks].sort((a, b) => a.slot - b.slot);
   return {
     players: ordered.map((p) => {

@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, useTransition } from "react";
 import { seasonHref, viewHref, type ModeParam } from "@/lib/urls";
+import LocalTime, { LONG } from "./LocalTime";
 
 interface Props {
   leagueId: number;
@@ -18,6 +19,7 @@ interface Props {
 }
 
 const POLL_MS = 60_000;
+const SHORT_TIME: Intl.DateTimeFormatOptions = { hour: "numeric", minute: "2-digit" };
 
 function useNow(intervalMs: number) {
   const [now, setNow] = useState<number | null>(null);
@@ -91,9 +93,6 @@ export default function TopBar({ leagueId, leagueName, gw, events, mode, autoMod
   }, [prev, next, leagueId, entry, router]);
 
   const deadlineMs = Date.parse(deadline);
-  const deadlineLocal = new Date(deadlineMs).toLocaleString(undefined, {
-    weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit", timeZoneName: "short",
-  });
 
   return (
     <header className="topbar">
@@ -140,15 +139,15 @@ export default function TopBar({ leagueId, leagueName, gw, events, mode, autoMod
 
       <div className="status">
         {autoMode === "prep" && (
-          <span title={deadlineLocal}>
-            Deadline {deadlineLocal} · <strong className="num">{now === null ? "…" : countdown(deadlineMs - now)}</strong>
+          <span>
+            Deadline <LocalTime iso={deadline} opts={LONG} fallback="…" /> · <strong className="num">{now === null ? "…" : countdown(deadlineMs - now)}</strong>
           </span>
         )}
         {autoMode === "live" && (
           <span className="refresh">
             <span><span className="live-dot" aria-hidden="true" />Live</span>
             <span className="small">
-              {refreshing ? "Updating…" : `Updated ${new Date(fetchedAt).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}`}
+              {refreshing ? "Updating…" : <>Updated <LocalTime iso={fetchedAt} opts={SHORT_TIME} fallback="…" /></>}
             </span>
             <button type="button" onClick={() => startRefresh(() => router.refresh())} disabled={refreshing}>
               Refresh now
