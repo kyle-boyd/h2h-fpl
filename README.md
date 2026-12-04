@@ -78,6 +78,25 @@ Known simplification: a player on the pitch is assumed to stay on to full time.
       and 327 mid-week checkpoints are well calibrated (83 calls at 95% or more either way, 1 wrong).
       Deadline win chance over the same matches: favourite won 49 of 72, never overconfident in any band.
 
+- [x] Live recorder: every 5 minutes during a gameweek, `/api/record` saves what changed in FPL's live data
+      (Upstash Redis, about 50 KB a week). Recorded weeks replace the per-match shares with real moments: the win
+      chance each time either team's points changed, with the match clock and score. Checked with a synthetic
+      gameweek built from GW13: every stat replays exactly, minutes are exact 99.6% of the time (at most 4 off, just
+      after a substitution) and every player's final points match FPL. Weeks before recording started stay per match.
+
+## Live recorder setup
+
+1. Vercel project > Storage > Upstash for Redis (free plan) > connect it to this project. That adds
+   `KV_REST_API_URL` and `KV_REST_API_TOKEN`.
+2. Vercel project > Settings > Environment Variables: add `CRON_SECRET`, a long random string
+   (for example from `openssl rand -hex 24`). Redeploy so both take effect.
+3. cron-job.org > Create cronjob: URL `https://<your-app>/api/record`, every 5 minutes, method GET, header
+   `Authorization: Bearer <CRON_SECRET>`.
+4. Check `https://<your-app>/api/record/status?gw=<gw>`: `entries` grows once the first match kicks off. Before
+   that, the cron job's history shows `idle: no match has started yet`.
+
+Without the Upstash variables (local dev) a file under `.data/` stands in; on Vercel the endpoint refuses to run.
+
 ## Code map
 
 - `src/lib/fpl/client.ts`: server-only FPL fetch with caching and backoff
@@ -91,6 +110,8 @@ Known simplification: a player on the pitch is assumed to stay on to full time.
 - `src/lib/matchup.ts`: joins the calls into one matchup view
 - `src/components/VersusHero.tsx`: score hero shared by prep, live and review
 - `src/components/ThemeToggle.tsx`: light/dark override
+- `src/lib/recording.ts`, `src/lib/recorder.ts`, `src/lib/store.ts`: live recorder (diff, replay, storage)
+- `src/app/api/record`: recorder endpoint for cron-job.org; `/api/record/status` shows progress
 - `src/app/api/matchup`: JSON endpoint for client polling (step 2)
 
 ## Notes
