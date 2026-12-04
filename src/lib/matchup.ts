@@ -18,6 +18,7 @@ import {
 import { provisionalBonus } from "./fpl/bonus";
 import { type BasePick, type PlayerProj } from "./fpl/project";
 import { marginStats, simulateTeams, winChance, type SimTeam } from "./fpl/sim";
+import { buildTimeline, type Timeline } from "./timeline";
 import { kickoffSimTeam, liveSimTeam, loadModel, matchClock, playerProjections } from "./projections";
 import { allPlay } from "./review";
 import { leagueStakes, liveTable, modeFor, type Stake, type LiveMatch, type TableRow } from "./table";
@@ -62,6 +63,8 @@ export interface MatchupView {
     margin: { mean: number; p10: number; p90: number };
     winChance: number;
   } | null;
+  /** Live and review: win chance after each kickoff slot. */
+  timeline: (Timeline & { now: number | null }) | null;
   /** Review: projection at the deadline with the teams actually picked, vs what happened. */
   review: {
     kickoff: { me: { mean: number; p10: number; p90: number }; them: { mean: number; p10: number; p90: number }; margin: { mean: number; p10: number; p90: number }; winChance: number } | null;
@@ -266,6 +269,7 @@ export async function loadMatchup(leagueId: number, gw: number, entryId: number 
       matches: [],
       matchup: null,
       projectedFinal: null,
+      timeline: null,
       stillToPlay: null,
       stillToPlayOther: null,
       form,
@@ -281,12 +285,14 @@ export async function loadMatchup(leagueId: number, gw: number, entryId: number 
     // score every team so all matches and the table use true live scores.
     const scored = new Map<number, ScoredTeam>();
     let liveData: Map<number, LivePlayer> | null = null;
+    let provData: ReturnType<typeof provisionalBonus> = new Map();
     if (autoMode !== "prep") {
       const picksTtl = event.finished ? TTL.picksFinished : TTL.picksLive;
       const liveRaw = await fplGet(`/event/${gw}/live/`, event.finished ? TTL.picksFinished : TTL.live);
       const live = liveRaw ? parseLive(liveRaw) : new Map<number, LivePlayer>();
       liveData = live;
       const prov = provisionalBonus(fixtures);
+      provData = prov;
       const ids = [...new Set(matches.flatMap((x) => [x.entry1.id, x.entry2.id]).filter((x): x is number => x !== null))];
       const picks = await mapLimit(ids, 4, (id) => fplGet(`/entry/${id}/event/${gw}/picks/`, picksTtl));
       ids.forEach((id, i) => {
@@ -333,6 +339,7 @@ export async function loadMatchup(leagueId: number, gw: number, entryId: number 
     }
 
     let projectedFinal: MatchupView["projectedFinal"] = null;
+    let timeline: MatchupView["timeline"] = null;
     let whatIf: WhatIfData | null = null;
     let stillToPlay: StillToPlay[] | null = null;
     let stillToPlayOther: MatchupView["stillToPlayOther"] = null;
@@ -358,6 +365,8 @@ export async function loadMatchup(leagueId: number, gw: number, entryId: number 
         me: r1(a.mean - me.team.netPoints - keySum(a.byKey)),
         them: r1(b.mean - them.team.netPoints - keySum(b.byKey)),
       };
+      const tl = buildTimeline({ me: me.team, them: them.team, fixtures, live: liveData, prov: provData, projById: byId, boot, runs: RUNS, seed: gw });
+      timeline = { ...tl, now: tl.slotsLeft > 0 ? projectedFinal.winChance : null };
     }
 
     let review: MatchupView["review"] = null;
@@ -371,6 +380,8 @@ export async function loadMatchup(leagueId: number, gw: number, entryId: number 
         x.entry1.id !== entryId && x.entry1.id !== null ? x.live1 : null,
         x.entry2.id !== entryId && x.entry2.id !== null ? x.live2 : null,
       ]).filter((x): x is number => x !== null);
+      if (gws.length && liveData)
+        timeline = { ...buildTimeline({ me: me.team, them: them.team, fixtures, live: liveData, prov: provData, projById: byId, boot, runs: 4000, seed: gw }), now: null };
       review = {
         kickoff: gws.length ? { me: sum(a), them: sum(b), margin: sum(marginStats(a, b)), winChance: Math.round(winChance(a, b) * 100) / 100 } : null,
         allPlay: allPlay(me.team.netPoints, others),
@@ -395,6 +406,7 @@ export async function loadMatchup(leagueId: number, gw: number, entryId: number 
     return {
       ...withLive,
       projectedFinal,
+      timeline,
       stillToPlay,
       stillToPlayOther,
       whatIf,

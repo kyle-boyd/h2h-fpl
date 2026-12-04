@@ -72,6 +72,12 @@ Known simplification: a player on the pitch is assumed to stay on to full time.
       the system, sun/moon toggle overrides it, saved in localStorage). Colours checked for contrast and
       colour-blind separation in both themes.
 
+- [x] Win chance through the week (live and review): one step per kickoff slot that involves either team, re-running
+      the simulation with the finished matches fixed, labelled with the players who moved the gap most. FPL has no
+      event times, so it cannot step per goal. Checked on GW2–13 (72 matches): every replay ends on the actual result,
+      and 327 mid-week checkpoints are well calibrated (83 calls at 95% or more either way, 1 wrong).
+      Deadline win chance over the same matches: favourite won 49 of 72, never overconfident in any band.
+
 ## Code map
 
 - `src/lib/fpl/client.ts`: server-only FPL fetch with caching and backoff
@@ -80,6 +86,7 @@ Known simplification: a player on the pitch is assumed to stay on to full time.
 - `src/lib/fpl/model.ts`, `src/lib/fpl/sim.ts`: projection model and Monte Carlo simulation (pure)
 - `src/lib/projections.ts`: loads model inputs, builds live simulation teams
 - `src/lib/review.ts`: what decided a matchup, best/worst picks, all-play (pure)
+- `src/lib/timeline.ts`: win chance after each kickoff slot (replays the gameweek)
 - `src/lib/season.ts`: season results matrix, positions over time, luck
 - `src/lib/matchup.ts`: joins the calls into one matchup view
 - `src/components/VersusHero.tsx`: score hero shared by prep, live and review
