@@ -6,6 +6,7 @@ import LocalTime from "./LocalTime";
 import PlayerRow, { Badges, LABELS, fixtureText } from "./PlayerRow";
 import StillToPlay from "./StillToPlay";
 import VersusHero from "./VersusHero";
+import WinTimeline from "./WinTimeline";
 import { WhatIfDrawer, WhatIfToggle } from "./WhatIf";
 
 const sum = (ps: ScoredPick[]) => ps.reduce((s, p) => s + p.contribution, 0);
@@ -75,6 +76,8 @@ export default function MatchupPanel({ view, finished }: { view: MatchupView; fi
         }}
         summary={summary}
       />
+
+      {view.timeline && view.timeline.points.length > 0 && <WinTimeline timeline={view.timeline} finished={finished} />}
 
       {!finished && <StillToPlay view={view} />}
 

@@ -243,6 +243,26 @@ button, select, input { font: inherit; color: inherit; }
 @media (prefers-reduced-motion: reduce) { .rope-knot.live::after { animation: none; } }
 .rope-num { position: absolute; top: 2px; transform: translateX(-50%); font: 700 17px/1 var(--font-display), sans-serif; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .rope-num.me { color: var(--me); } .rope-num.them { color: var(--them); } .rope-num.level { color: var(--ink); }
+/* win chance timeline */
+.wt { position: relative; width: 100%; }
+.wt svg { display: block; overflow: visible; }
+.wt-grid { stroke: var(--line); stroke-width: 1; }
+.wt-mid { stroke: var(--line-strong); stroke-width: 1; stroke-dasharray: 4 4; }
+.wt-ylab, .wt-xlab { font-size: 11px; fill: var(--faint); font-variant-numeric: tabular-nums; }
+.wt-xlab { fill: var(--muted); }
+.wt-side { font: 700 10px var(--font-score), sans-serif; letter-spacing: 0.14em; text-transform: uppercase; }
+.wt-side.me { fill: var(--me); } .wt-side.them { fill: var(--them); }
+.wt-area.me { fill: color-mix(in srgb, var(--me) 22%, transparent); }
+.wt-area.them { fill: color-mix(in srgb, var(--them) 22%, transparent); }
+.wt-line { fill: none; stroke: var(--ink); stroke-width: 2; stroke-linejoin: round; }
+.wt-future { stroke: var(--faint); stroke-width: 2; stroke-dasharray: 2 5; }
+.wt-dot { fill: var(--ink); stroke: var(--panel); stroke-width: 2; }
+.wt-dot.now { fill: var(--live); }
+.wt-ann { font: 600 11px var(--font-body), sans-serif; paint-order: stroke; stroke: var(--panel); stroke-width: 4px; stroke-linejoin: round; }
+.wt-ann.me { fill: var(--me-ink); } .wt-ann.them { fill: var(--them-ink); }
+.wt-hit { fill: transparent; cursor: pointer; }
+.wt-info { display: flex; flex-wrap: wrap; gap: 4px 14px; align-items: baseline; font-size: 13px; padding: 8px 0 0; border-top: 1px solid var(--line); margin-top: 4px; min-height: 30px; }
+.wt-info .me { color: var(--me-ink); font-weight: 600; } .wt-info .them { color: var(--them-ink); font-weight: 600; }
 .tug-axis { display: flex; justify-content: space-between; gap: 12px; font-size: 12px; color: var(--muted); }
 .tug-axis .c { text-align: center; }
 .tug-axis b { color: var(--ink); font-weight: 600; }
