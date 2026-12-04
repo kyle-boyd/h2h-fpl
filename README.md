@@ -65,16 +65,16 @@ Backtest GW6–12 (trained only on earlier weeks, against the original pre-autos
 matchup calls 24.5 vs 25.5 of 42 (within noise). The 80% range covered 77% of actual scores.
 Known simplification: a player on the pitch is assumed to stay on to full time.
 
-- [x] UI refresh: "versus" layout. Hero with big scores and a tug-of-war rope: the centre is level, the bar pulls
-      towards whoever leads, a ring marks the projected final margin and a band the likely final margin (taken from the
-      simulated games directly), so a band crossing the centre means the result can still flip, the win chance under it, and in review a one-line written summary of what decided it.
+- [x] UI refresh: "versus" layout. Hero with big scores, the verdict and the win chance, and in review a one-line written summary of what decided it.
       Differentials as a mirrored chart by position with the gap equation above it. Light and dark themes (follows
       the system, sun/moon toggle overrides it, saved in localStorage). Colours checked for contrast and
       colour-blind separation in both themes.
 
-- [x] Win chance through the week (live and review): one step per kickoff slot that involves either team, re-running
+- [x] Win chance through the week (live and review): one step per match that involves either team, re-running
       the simulation with the finished matches fixed, labelled with the players who moved the gap most. FPL has no
-      event times, so it cannot step per goal. Checked on GW2–13 (72 matches): every replay ends on the actual result,
+      event times, so it cannot step per goal. Matches that kicked off together are drawn in a shaded band, each step
+      sized by the match's Shapley value (its effect averaged over every finishing order), which adds up exactly to
+      the real change across the band. Checked on GW2–13 (72 matches): every replay ends on the actual result,
       and 327 mid-week checkpoints are well calibrated (83 calls at 95% or more either way, 1 wrong).
       Deadline win chance over the same matches: favourite won 49 of 72, never overconfident in any band.
 
@@ -86,7 +86,7 @@ Known simplification: a player on the pitch is assumed to stay on to full time.
 - `src/lib/fpl/model.ts`, `src/lib/fpl/sim.ts`: projection model and Monte Carlo simulation (pure)
 - `src/lib/projections.ts`: loads model inputs, builds live simulation teams
 - `src/lib/review.ts`: what decided a matchup, best/worst picks, all-play (pure)
-- `src/lib/timeline.ts`: win chance after each kickoff slot (replays the gameweek)
+- `src/lib/timeline.ts`: win chance after each kickoff slot and each match's share (replays the gameweek)
 - `src/lib/season.ts`: season results matrix, positions over time, luck
 - `src/lib/matchup.ts`: joins the calls into one matchup view
 - `src/components/VersusHero.tsx`: score hero shared by prep, live and review
@@ -94,6 +94,10 @@ Known simplification: a player on the pitch is assumed to stay on to full time.
 - `src/app/api/matchup`: JSON endpoint for client polling (step 2)
 
 ## Notes
+
+- Backtests (review luck check, timeline replays) use player prices as they are today, not as they were then,
+  as one input to each player's starting estimate. That leaks a little hindsight into past weeks, so the calibration
+  figures above are slightly optimistic.
 
 - Once a gameweek is finished, FPL returns picks with autosubs already applied (sub moved into the XI).
   The engine simulates autosubs for live weeks and labels FPL's own subs afterwards.

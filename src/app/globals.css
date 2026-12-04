@@ -230,6 +230,8 @@ button, select, input { font: inherit; color: inherit; }
 .wt-future { stroke: var(--faint); stroke-width: 2; stroke-dasharray: 2 5; }
 .wt-dot { fill: var(--ink); stroke: var(--panel); stroke-width: 2; }
 .wt-dot.now { fill: var(--live); }
+.wt-dot.sub { stroke-width: 1.5; }
+.wt-band { fill: color-mix(in srgb, var(--ink) 5%, transparent); }
 .wt-ann { font: 600 11px var(--font-body), sans-serif; paint-order: stroke; stroke: var(--panel); stroke-width: 4px; stroke-linejoin: round; }
 .wt-ann.me { fill: var(--me-ink); } .wt-ann.them { fill: var(--them-ink); }
 .wt-hit { fill: transparent; cursor: pointer; }
