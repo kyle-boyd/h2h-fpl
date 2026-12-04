@@ -51,10 +51,6 @@ export default function MatchupPanel({ view, finished }: { view: MatchupView; fi
       <VersusHero
         me={{ name: m.me.teamName, sub: finished ? m.me.managerName : <>{m.me.managerName} · {toPlayText(me)}</>, chips: chips(me), score: me.netPoints }}
         them={{ name: m.them.teamName, sub: finished ? m.them.managerName : <>{m.them.managerName} · {toPlayText(them)}</>, chips: chips(them), score: them.netPoints }}
-        lead={diff}
-        margin={!finished ? pf?.margin ?? null : view.review?.kickoff?.margin ?? null}
-        marginLabel={finished ? "Expected margin at the deadline" : "Projected final margin"}
-        live={!finished}
         verdict={verdict}
         center={
           !finished && pf ? (
@@ -71,7 +67,6 @@ export default function MatchupPanel({ view, finished }: { view: MatchupView; fi
         }
         axis={{
           left: !finished && pf ? <>Projected <b>{pf.me.mean}</b> ({pf.me.p10}–{pf.me.p90})</> : finished && view.review?.kickoff ? <>Expected <b>{view.review.kickoff.me.mean}</b></> : null,
-          center: !finished && pf ? <>Bar = lead now · ○ projected final margin · band = likely final margin (80% of simulations)</> : finished && view.review?.kickoff ? <>Bar = final margin · ○ and band = margin expected at the deadline</> : null,
           right: !finished && pf ? <>Projected <b>{pf.them.mean}</b> ({pf.them.p10}–{pf.them.p90})</> : finished && view.review?.kickoff ? <>Expected <b>{view.review.kickoff.them.mean}</b></> : null,
         }}
         summary={summary}

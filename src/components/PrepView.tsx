@@ -176,8 +176,6 @@ export default function PrepView({
     <div className="prep-span">
       <div>
         <VersusHero
-          margin={sims.margin}
-          marginLabel="Projected margin"
           me={{
             name: meName,
             sub: <>Likely XI from GW {prep.me.fromGw}</>,
@@ -201,7 +199,6 @@ export default function PrepView({
           }
           axis={{
             left: <>Likely <b>{sims.me.p10.toFixed(0)}–{sims.me.p90.toFixed(0)}</b></>,
-            center: "Faded bar = projected margin · band = likely margin (80% of simulations)",
             right: <>Likely <b>{sims.them.p10.toFixed(0)}–{sims.them.p90.toFixed(0)}</b></>,
           }}
         />
