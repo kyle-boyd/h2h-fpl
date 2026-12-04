@@ -1,7 +1,10 @@
-import type { Bootstrap, Fixture, LivePlayer } from "./fpl/parse";
+import { provisionalBonus } from "./fpl/bonus";
+import type { Bootstrap, EntryPicks, Fixture, LivePlayer } from "./fpl/parse";
 import type { PlayerProj } from "./fpl/project";
-import { fixtureState, type ScoredTeam } from "./fpl/score";
+import { fixtureState, scoreTeam, type ScoredTeam } from "./fpl/score";
 import { simulateTeams, winChance, type SimTeam } from "./fpl/sim";
+import { liveSimTeam } from "./projections";
+import { Replayer, type LogEntry } from "./recording";
 
 /** One step of the win-chance timeline: the state after a kickoff slot has finished. */
 export interface TimelinePoint {
@@ -19,6 +22,23 @@ export interface TimelinePoint {
    * exactly to the slot's change in win chance. Smallest first.
    */
   games?: { match: string; share: number; movers: Mover[] }[];
+  /**
+   * Recorded gameweeks only: the moments within this slot when either team's points changed, from the live
+   * recorder, with the win chance at each (the match clock and score as they stood). Replaces `games`.
+   */
+  events?: TimelineEvent[];
+}
+
+export interface TimelineEvent {
+  /** Unix seconds. */
+  t: number;
+  /** Position within the slot, 0 at kickoff to 1 at about 2 hours after it. */
+  frac: number;
+  match: string;
+  minute: number;
+  score: string;
+  win: number;
+  movers: Mover[];
 }
 
 export interface Mover {
@@ -101,8 +121,10 @@ export function buildTimeline(args: {
   boot: Bootstrap;
   runs: number;
   seed: number;
+  /** Live recorder log for this gameweek, with both teams' picks, if the week was recorded. */
+  recorded?: { log: LogEntry[]; me: EntryPicks; them: EntryPicks } | null;
 }): Timeline {
-  const { me, them, fixtures, live, prov, projById, boot, runs, seed } = args;
+  const { me, them, fixtures, live, prov, projById, boot, runs, seed, recorded } = args;
   const teamIds = new Set(
     [...me.picks, ...them.picks].map((p) => boot.players.get(p.playerId)?.teamId).filter((x): x is number => x !== undefined),
   );
@@ -138,6 +160,8 @@ export function buildTimeline(args: {
     return winChance(a, b);
   };
 
+  const events = recorded && recorded.log.length ? cachedEvents(recorded, me, them, fixtures, projById, boot, seed, label) : null;
+
   const done = new Set<number>();
   const points: TimelinePoint[] = [{ kickoff: null, win: sim(done), matches: [], movers: [] }];
   let slotsLeft = 0;
@@ -151,7 +175,13 @@ export function buildTimeline(args: {
     fx.forEach((f) => done.add(f.id));
     const win = sim(done);
     let games: TimelinePoint["games"];
-    if (fx.length > 1) {
+    const kick = Date.parse(kickoff) / 1000;
+    const slotEvents = events
+      ?.filter((e) => fx.some((f) => f.id === e.fixtureId))
+      .map((e) => ({ t: e.t, match: e.match, minute: e.minute, score: e.score, win: e.win, movers: e.movers, frac: Math.max(0, Math.min(1, (e.t - kick) / 7200)) }));
+    if (slotEvents?.length) {
+      // Recorded: real moments replace the per-match shares.
+    } else if (fx.length > 1) {
       // Exact Shapley values over the 2^k subsets of this slot's matches (k is at most about 6).
       const k = fx.length;
       const v = new Array<number>(1 << k);
@@ -174,7 +204,75 @@ export function buildTimeline(args: {
         return { match: label(f), share, movers: moversIn(new Set([f.id]), 2) };
       }).sort((a, b) => Math.abs(a.share) - Math.abs(b.share));
     }
-    points.push({ kickoff, win, matches: fx.map(label), movers: moversIn(new Set(fx.map((f) => f.id)), 2), games });
+    points.push({ kickoff, win, matches: fx.map(label), movers: moversIn(new Set(fx.map((f) => f.id)), 2), games, events: slotEvents?.length ? slotEvents : undefined });
   }
   return { points, slotsLeft };
+}
+
+// Replaying a recording takes a second or two; the result only changes when the log grows.
+const eventCache = new Map<string, ReturnType<typeof recordedEvents>>();
+function cachedEvents(...args: Parameters<typeof recordedEvents>) {
+  const [rec, me, them] = args;
+  const key = [rec.log.length, rec.log[rec.log.length - 1]?.t, me.picks.map((p) => p.playerId).join(","), them.picks.map((p) => p.playerId).join(",")].join("|");
+  let hit = eventCache.get(key);
+  if (!hit) {
+    hit = recordedEvents(...args);
+    eventCache.set(key, hit);
+    if (eventCache.size > 40) eventCache.delete(eventCache.keys().next().value!);
+  }
+  return hit;
+}
+
+/**
+ * Replay a recorded gameweek: at each logged moment when either team's players changed (points, coming on or
+ * going off) or a score changed in a match they are in, rebuild the live data and run the live simulation.
+ */
+function recordedEvents(
+  rec: { log: LogEntry[]; me: EntryPicks; them: EntryPicks },
+  me: ScoredTeam,
+  them: ScoredTeam,
+  fixtures: Fixture[],
+  projById: Map<number, PlayerProj>,
+  boot: Bootstrap,
+  seed: number,
+  label: (f: Fixture) => string,
+): (Omit<TimelineEvent, "frac"> & { fixtureId: number })[] {
+  const ids = new Set([...me.picks, ...them.picks].map((p) => p.playerId));
+  const teamOf = (id: number) => boot.players.get(id)?.teamId;
+  const fxIds = new Set(fixtures.filter((f) => [...ids].some((id) => teamOf(id) === f.homeTeam || teamOf(id) === f.awayTeam)).map((f) => f.id));
+  const rp = new Replayer(rec.log, fixtures);
+  const out: (Omit<TimelineEvent, "frac"> & { fixtureId: number })[] = [];
+  const lastScore = new Map<number, string>();
+  let prevMe = new Map<number, number>(), prevThem = new Map<number, number>();
+  rec.log.forEach((e, k) => {
+    const players = e.p.filter((r) => ids.has(r[0]) && fxIds.has(r[1]));
+    const scores = e.f.filter(([fid, , hs, as]) => fxIds.has(fid) && lastScore.get(fid) !== `${hs}-${as}`);
+    for (const [fid, , hs, as] of e.f) lastScore.set(fid, `${hs}-${as}`);
+    if (!players.length && !scores.length) return;
+    rp.advance(k);
+    const fx = rp.fixturesNow();
+    const lv = rp.liveNow();
+    const pb = provisionalBonus(fx);
+    const a = scoreTeam(rec.me, lv, fx, boot, pb), b = scoreTeam(rec.them, lv, fx, boot, pb);
+    const [sa, sb] = simulateTeams([liveSimTeam(a, projById, fx, lv, boot), liveSimTeam(b, projById, fx, lv, boot)], 2000, seed);
+    const nowMe = new Map(a.picks.map((p) => [p.playerId, p.contribution]));
+    const nowThem = new Map(b.picks.map((p) => [p.playerId, p.contribution]));
+    const movers: Mover[] = [];
+    for (const [id, c] of nowMe) if (c !== (prevMe.get(id) ?? 0)) movers.push({ name: a.picks.find((p) => p.playerId === id)!.name, side: c > (prevMe.get(id) ?? 0) ? "me" : "them", points: Math.abs(c - (prevMe.get(id) ?? 0)) });
+    for (const [id, c] of nowThem) if (c !== (prevThem.get(id) ?? 0)) movers.push({ name: b.picks.find((p) => p.playerId === id)!.name, side: c > (prevThem.get(id) ?? 0) ? "them" : "me", points: Math.abs(c - (prevThem.get(id) ?? 0)) });
+    prevMe = nowMe;
+    prevThem = nowThem;
+    const fid = players[0]?.[1] ?? scores[0][0];
+    const f = fx.find((x) => x.id === fid)!;
+    out.push({
+      t: e.t,
+      fixtureId: fid,
+      match: label(f),
+      minute: f.minutes,
+      score: `${f.homeScore ?? 0}–${f.awayScore ?? 0}`,
+      win: winChance(sa, sb),
+      movers: movers.sort((x, y) => y.points - x.points).slice(0, 3),
+    });
+  });
+  return out;
 }

@@ -10,6 +10,7 @@ import {
   parsePicks,
   parseStandings,
   type Bootstrap,
+  type EntryPicks,
   type Fixture,
   type LivePlayer,
   type GameEvent,
@@ -19,6 +20,7 @@ import { provisionalBonus } from "./fpl/bonus";
 import { type BasePick, type PlayerProj } from "./fpl/project";
 import { marginStats, simulateTeams, winChance, type SimTeam } from "./fpl/sim";
 import { buildTimeline, type Timeline } from "./timeline";
+import { loadRecording } from "./recorder";
 import { kickoffSimTeam, liveSimTeam, loadModel, matchClock, playerProjections } from "./projections";
 import { allPlay } from "./review";
 import { leagueStakes, liveTable, modeFor, type Stake, type LiveMatch, type TableRow } from "./table";
@@ -286,6 +288,7 @@ export async function loadMatchup(leagueId: number, gw: number, entryId: number 
     const scored = new Map<number, ScoredTeam>();
     let liveData: Map<number, LivePlayer> | null = null;
     let provData: ReturnType<typeof provisionalBonus> = new Map();
+    const parsedPicks = new Map<number, EntryPicks>();
     if (autoMode !== "prep") {
       const picksTtl = event.finished ? TTL.picksFinished : TTL.picksLive;
       const liveRaw = await fplGet(`/event/${gw}/live/`, event.finished ? TTL.picksFinished : TTL.live);
@@ -297,7 +300,10 @@ export async function loadMatchup(leagueId: number, gw: number, entryId: number 
       const picks = await mapLimit(ids, 4, (id) => fplGet(`/entry/${id}/event/${gw}/picks/`, picksTtl));
       ids.forEach((id, i) => {
         const raw = picks[i];
-        if (raw) scored.set(id, scoreTeam(parsePicks(raw), live, fixtures, boot, prov));
+        if (!raw) return;
+        const pk = parsePicks(raw);
+        parsedPicks.set(id, pk);
+        scored.set(id, scoreTeam(pk, live, fixtures, boot, prov));
       });
     }
 
@@ -340,6 +346,11 @@ export async function loadMatchup(leagueId: number, gw: number, entryId: number 
 
     let projectedFinal: MatchupView["projectedFinal"] = null;
     let timeline: MatchupView["timeline"] = null;
+    const recLog = autoMode !== "prep" && entryId !== null ? await loadRecording(gw) : [];
+    const recorded =
+      recLog.length && parsedPicks.has(entryId!) && parsedPicks.has(them.entryId)
+        ? { log: recLog, me: parsedPicks.get(entryId!)!, them: parsedPicks.get(them.entryId)! }
+        : null;
     let whatIf: WhatIfData | null = null;
     let stillToPlay: StillToPlay[] | null = null;
     let stillToPlayOther: MatchupView["stillToPlayOther"] = null;
@@ -365,7 +376,7 @@ export async function loadMatchup(leagueId: number, gw: number, entryId: number 
         me: r1(a.mean - me.team.netPoints - keySum(a.byKey)),
         them: r1(b.mean - them.team.netPoints - keySum(b.byKey)),
       };
-      const tl = buildTimeline({ me: me.team, them: them.team, fixtures, live: liveData, prov: provData, projById: byId, boot, runs: RUNS, seed: gw });
+      const tl = buildTimeline({ me: me.team, them: them.team, fixtures, live: liveData, prov: provData, projById: byId, boot, runs: RUNS, seed: gw, recorded });
       timeline = { ...tl, now: tl.slotsLeft > 0 ? projectedFinal.winChance : null };
     }
 
@@ -381,7 +392,7 @@ export async function loadMatchup(leagueId: number, gw: number, entryId: number 
         x.entry2.id !== entryId && x.entry2.id !== null ? x.live2 : null,
       ]).filter((x): x is number => x !== null);
       if (gws.length && liveData)
-        timeline = { ...buildTimeline({ me: me.team, them: them.team, fixtures, live: liveData, prov: provData, projById: byId, boot, runs: 4000, seed: gw }), now: null };
+        timeline = { ...buildTimeline({ me: me.team, them: them.team, fixtures, live: liveData, prov: provData, projById: byId, boot, runs: 4000, seed: gw, recorded }), now: null };
       review = {
         kickoff: gws.length ? { me: sum(a), them: sum(b), margin: sum(marginStats(a, b)), winChance: Math.round(winChance(a, b) * 100) / 100 } : null,
         allPlay: allPlay(me.team.netPoints, others),

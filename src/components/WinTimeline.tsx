@@ -13,6 +13,7 @@ interface Step {
   matches: string[];
   movers: Point["movers"];
   games?: Point["games"];
+  events?: Point["events"];
   now?: boolean;
 }
 /** A point on the line: a whole slot, or one match within a slot of several. */
@@ -23,6 +24,8 @@ interface Node {
   win: number;
   movers: Point["movers"];
   game?: { match: string; share: number; of: number };
+  /** A recorded moment: when, and the match clock and score then. */
+  moment?: { t: number; match: string; minute: number; score: string };
 }
 
 const DAY: Intl.DateTimeFormatOptions = { weekday: "short" };
@@ -57,6 +60,17 @@ export default function WinTimeline({ timeline, finished }: { timeline: Tl; fini
   const nodes: Node[] = [];
   const bands: { x0: number; x1: number; k: number; step: number }[] = [];
   steps.forEach((s, i) => {
+    const ev = s.events;
+    if (i > 0 && ev?.length) {
+      // Recorded week: real moments, placed by time since kickoff across most of the gap before the slot point.
+      const x0 = xs(i) - gap * 0.85;
+      ev.forEach((e, j) =>
+        nodes.push({ key: `${s.key}e${j}`, step: i, x: x0 + e.frac * (xs(i) - x0 - 8), win: e.win, movers: e.movers, moment: { t: e.t, match: e.match, minute: e.minute, score: e.score } }),
+      );
+      nodes.push({ key: s.key, step: i, x: xs(i), win: s.win, movers: [] });
+      bands.push({ x0: x0 - 4, x1: xs(i) + 6, k: 0, step: i });
+      return;
+    }
     const g = s.games;
     if (i === 0 || !g || g.length < 2) {
       nodes.push({ key: s.key, step: i, x: xs(i), win: s.win, movers: s.movers });
@@ -113,7 +127,7 @@ export default function WinTimeline({ timeline, finished }: { timeline: Tl; fini
     <section className="panel" aria-label="Win chance through the gameweek">
       <h2>
         Win chance through the week{" "}
-        <span>{!finished && timeline.slotsLeft ? `${timeline.slotsLeft} kickoff${timeline.slotsLeft === 1 ? "" : "s"} still to come` : "after each match"}</span>
+        <span>{!finished && timeline.slotsLeft ? `${timeline.slotsLeft} kickoff${timeline.slotsLeft === 1 ? "" : "s"} still to come` : timeline.points.some((p) => p.events?.length) ? "recorded live" : "after each match"}</span>
       </h2>
       <div className="wt" ref={ref} onMouseLeave={() => setHover(null)}>
         {w > 0 && (
@@ -143,8 +157,8 @@ export default function WinTimeline({ timeline, finished }: { timeline: Tl; fini
             {left > 0 && <line className="wt-future" x1={end} x2={LEFT + innerW} y1={y(steps[n - 1].win)} y2={y(steps[n - 1].win)} />}
 
             {nodes.map((nd, i) => (
-              <circle key={nd.key} cx={nd.x} cy={y(nd.win)} r={sel === i ? 6 : nd.game && nd.x !== xs(nd.step) ? 2.5 : 4}
-                className={`wt-dot${steps[nd.step].now ? " now" : ""}${nd.game && nd.x !== xs(nd.step) ? " sub" : ""}`} />
+              <circle key={nd.key} cx={nd.x} cy={y(nd.win)} r={sel === i ? 6 : (nd.game || nd.moment) && nd.x !== xs(nd.step) ? 2.5 : 4}
+                className={`wt-dot${steps[nd.step].now ? " now" : ""}${(nd.game || nd.moment) && nd.x !== xs(nd.step) ? " sub" : ""}`} />
             ))}
             {steps.map((s, i) => (
               <text key={`x${s.key}`} className="wt-xlab" x={xs(i)} y={H - BOTTOM + 26} textAnchor={i === 0 ? "start" : i === n - 1 && !left ? "end" : "middle"}>
@@ -178,7 +192,12 @@ export default function WinTimeline({ timeline, finished }: { timeline: Tl; fini
       </div>
       <div className="wt-info" aria-live="polite">
         {w > 0 && (<>
-        <b>{h.now ? "Now" : h.kickoff ? `${hn.game ? "" : "After "}${fmtDay(h.kickoff)} ${fmtTime(h.kickoff)}` : "At the deadline"}</b>
+        <b>
+          {hn.moment
+            ? `${fmtDay(new Date(hn.moment.t * 1000).toISOString())} ${fmtTime(new Date(hn.moment.t * 1000).toISOString())}`
+            : h.now ? "Now" : h.kickoff ? `${hn.game ? "" : "After "}${fmtDay(h.kickoff)} ${fmtTime(h.kickoff)}` : "At the deadline"}
+        </b>
+        {hn.moment && <span>{hn.moment.match} {hn.moment.score} <span className="muted">{hn.moment.minute}&apos;</span></span>}
         {hn.game ? (
           <>
             <span>{hn.game.match} <span className="muted">(one of {hn.game.of} at that time)</span></span>
@@ -190,11 +209,11 @@ export default function WinTimeline({ timeline, finished }: { timeline: Tl; fini
         <span className="num" style={{ color: hn.win > 0.5 ? "var(--me-ink)" : hn.win < 0.5 ? "var(--them-ink)" : undefined }}>
           {finished && lastNode ? (hn.win > 0.5 ? "You won" : hn.win < 0.5 ? "You lost" : "Draw") : `${hn.game && !lastNodeOfStep(sel) ? "≈" : ""}${formatChance(hn.win)} you win`}
         </span>
-        {!hn.game && h.matches.length > 0 && <span className="muted">{h.matches.join(" · ")}</span>}
+        {!hn.game && !hn.moment && h.matches.length > 0 && <span className="muted">{h.matches.join(" · ")}</span>}
         {hn.movers.map((m) => (
           <span key={m.name} className={m.side}>{m.name} {m.side === "me" ? "+" : "−"}{m.points}</span>
         ))}
-        {sel > 0 && !h.now && hn.movers.length === 0 && <span className="muted">No points for either team</span>}
+        {sel > 0 && !h.now && !hn.moment && hn.movers.length === 0 && <span className="muted">{steps[hn.step].events?.length ? "Final whistle and bonus" : "No points for either team"}</span>}
         </>)}
       </div>
       <ol className="sr-only">
@@ -205,8 +224,13 @@ export default function WinTimeline({ timeline, finished }: { timeline: Tl; fini
         ))}
       </ol>
       <p className="small muted" style={{ margin: "6px 0 0" }}>
-        FPL has no goal times, so the line moves once per match. Matches that kicked off together sit in a shaded
-        band; each step there is that match&apos;s fair share of the swing, so levels inside a band are approximate.
+        {timeline.points.some((p) => p.events?.length) ? (
+          <>Recorded live: inside each shaded band, every point is a moment either team&apos;s points changed, as FPL showed
+          it (checked every few minutes), with the match clock and score at the time. </>
+        ) : (
+          <>FPL has no goal times, so the line moves once per match. Matches that kicked off together sit in a shaded band;
+          each step there is that match&apos;s fair share of the swing, so levels inside a band are approximate. </>
+        )}
         Hover or tap for details.
       </p>
     </section>
