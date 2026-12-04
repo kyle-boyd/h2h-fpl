@@ -12,7 +12,19 @@ export interface TimelinePoint {
   /** Matches in this slot, e.g. "ARS v CHE". */
   matches: string[];
   /** Players who moved the gap most in this slot (you minus them, after captaincy), biggest first. */
-  movers: { name: string; side: "me" | "them"; points: number }[];
+  movers: Mover[];
+  /**
+   * When several of the slot's matches involve either team: each match's fair share of the slot's swing
+   * (Shapley value: its effect averaged over every order the matches could have finished in). Shares add up
+   * exactly to the slot's change in win chance. Smallest first.
+   */
+  games?: { match: string; share: number; movers: Mover[] }[];
+}
+
+export interface Mover {
+  name: string;
+  side: "me" | "them";
+  points: number;
 }
 
 export interface Timeline {
@@ -106,6 +118,21 @@ export function buildTimeline(args: {
   const mm = mult(me), tm = mult(them);
   const names = new Map([...me.picks, ...them.picks].map((p) => [p.playerId, p.name]));
 
+  const short = (t: number) => boot.teams.get(t)?.shortName ?? "?";
+  const label = (f: Fixture) => `${short(f.homeTeam)} v ${short(f.awayTeam)}`;
+  const moversIn = (ids: Set<number>, top: number): Mover[] => {
+    const net = new Map<number, number>();
+    for (const id of new Set([...mm.keys(), ...tm.keys()])) {
+      const { pts } = pointsIn(id, ids, live, prov);
+      const n = pts * (mm.get(id) ?? 0) - pts * (tm.get(id) ?? 0);
+      if (n !== 0) net.set(id, n);
+    }
+    return [...net]
+      .sort((a, b) => Math.abs(b[1]) - Math.abs(a[1]))
+      .slice(0, top)
+      .map(([id, n]) => ({ name: names.get(id) ?? `Player ${id}`, side: n > 0 ? ("me" as const) : ("them" as const), points: Math.abs(n) }));
+  };
+
   const sim = (done: Set<number>) => {
     const [a, b] = simulateTeams([teamAt(me, done, projById, live, prov, boot), teamAt(them, done, projById, live, prov, boot)], runs, seed);
     return winChance(a, b);
@@ -119,20 +146,35 @@ export function buildTimeline(args: {
       slotsLeft++;
       continue;
     }
-    const ids = new Set(fx.map((f) => f.id));
+    const before = new Set(done);
+    const prevWin = points[points.length - 1].win;
     fx.forEach((f) => done.add(f.id));
-    const net = new Map<number, number>();
-    for (const id of new Set([...mm.keys(), ...tm.keys()])) {
-      const { pts } = pointsIn(id, ids, live, prov);
-      const n = pts * (mm.get(id) ?? 0) - pts * (tm.get(id) ?? 0);
-      if (n !== 0) net.set(id, n);
+    const win = sim(done);
+    let games: TimelinePoint["games"];
+    if (fx.length > 1) {
+      // Exact Shapley values over the 2^k subsets of this slot's matches (k is at most about 6).
+      const k = fx.length;
+      const v = new Array<number>(1 << k);
+      v[0] = prevWin;
+      v[(1 << k) - 1] = win;
+      for (let mask = 1; mask < (1 << k) - 1; mask++) {
+        const d = new Set(before);
+        fx.forEach((f, j) => { if (mask & (1 << j)) d.add(f.id); });
+        v[mask] = sim(d);
+      }
+      const fact = (x: number): number => (x <= 1 ? 1 : x * fact(x - 1));
+      const bits = (x: number) => x.toString(2).replace(/0/g, "").length;
+      games = fx.map((f, j) => {
+        let share = 0;
+        for (let mask = 0; mask < 1 << k; mask++) {
+          if (mask & (1 << j)) continue;
+          const sz = bits(mask);
+          share += ((fact(sz) * fact(k - sz - 1)) / fact(k)) * (v[mask | (1 << j)] - v[mask]);
+        }
+        return { match: label(f), share, movers: moversIn(new Set([f.id]), 2) };
+      }).sort((a, b) => Math.abs(a.share) - Math.abs(b.share));
     }
-    const movers = [...net]
-      .sort((a, b) => Math.abs(b[1]) - Math.abs(a[1]))
-      .slice(0, 2)
-      .map(([id, n]) => ({ name: names.get(id) ?? `Player ${id}`, side: n > 0 ? ("me" as const) : ("them" as const), points: Math.abs(n) }));
-    const short = (t: number) => boot.teams.get(t)?.shortName ?? "?";
-    points.push({ kickoff, win: sim(done), matches: fx.map((f) => `${short(f.homeTeam)} v ${short(f.awayTeam)}`), movers });
+    points.push({ kickoff, win, matches: fx.map(label), movers: moversIn(new Set(fx.map((f) => f.id)), 2), games });
   }
   return { points, slotsLeft };
 }

@@ -5,13 +5,24 @@ import type { MatchupView } from "@/lib/matchup";
 import { formatChance } from "@/lib/fpl/sim";
 
 type Tl = NonNullable<MatchupView["timeline"]>;
+type Point = Tl["points"][number];
 interface Step {
   key: string;
   kickoff: string | null;
   win: number;
   matches: string[];
-  movers: Tl["points"][number]["movers"];
+  movers: Point["movers"];
+  games?: Point["games"];
   now?: boolean;
+}
+/** A point on the line: a whole slot, or one match within a slot of several. */
+interface Node {
+  key: string;
+  step: number;
+  x: number;
+  win: number;
+  movers: Point["movers"];
+  game?: { match: string; share: number; of: number };
 }
 
 const DAY: Intl.DateTimeFormatOptions = { weekday: "short" };
@@ -40,17 +51,41 @@ export default function WinTimeline({ timeline, finished }: { timeline: Tl; fini
   const y = (v: number) => TOP + (1 - v) * (H - TOP - BOTTOM);
   const mid = y(0.5);
 
-  // Step-after path: hold each value until the next slot, then jump.
-  let line = `M ${xs(0)} ${y(steps[0].win)}`;
-  for (let i = 1; i < n; i++) line += ` H ${xs(i)} V ${y(steps[i].win)}`;
-  const end = finished ? xs(n - 1) : xs(n - 1) + (left ? innerW / (n - 1 + left) / 3 : 0);
+  // Slots with several matches split into one sub-step per match, sized by its fair share of the slot's swing.
+  // The matches were played at the same time, so they are drawn bunched together inside a shaded band.
+  const gap = n + left > 1 ? innerW / (n - 1 + left) : innerW;
+  const nodes: Node[] = [];
+  const bands: { x0: number; x1: number; k: number; step: number }[] = [];
+  steps.forEach((s, i) => {
+    const g = s.games;
+    if (i === 0 || !g || g.length < 2) {
+      nodes.push({ key: s.key, step: i, x: xs(i), win: s.win, movers: s.movers });
+      return;
+    }
+    const k = g.length;
+    const spread = Math.min(gap * 0.55, 22 * (k - 1));
+    let acc = steps[i - 1].win;
+    g.forEach((gm, j) => {
+      acc = j === k - 1 ? s.win : acc + gm.share;
+      nodes.push({ key: `${s.key}g${j}`, step: i, x: xs(i) - (spread * (k - 1 - j)) / (k - 1), win: acc, movers: gm.movers, game: { match: gm.match, share: gm.share, of: k } });
+    });
+    bands.push({ x0: xs(i) - spread - 6, x1: xs(i) + 6, k, step: i });
+  });
+  const nn = nodes.length;
+
+  // Step-after path: hold each value until the next point, then jump.
+  let line = `M ${nodes[0].x} ${y(nodes[0].win)}`;
+  for (let i = 1; i < nn; i++) line += ` H ${nodes[i].x} V ${y(nodes[i].win)}`;
+  const end = finished ? xs(n - 1) : xs(n - 1) + (left ? gap / 3 : 0);
   line += ` H ${end}`;
   const area = `${line} V ${mid} H ${xs(0)} Z`;
 
   // Label the biggest swings (at most three, and only if they moved it by 10 points or more).
-  const jumps = steps
-    .map((s, i) => ({ i, d: i > 0 && !s.now ? s.win - steps[i - 1].win : 0 }))
-    .filter((j) => Math.abs(j.d) >= 0.1 && steps[j.i].movers.length)
+  // A jump is only labelled with a player who pushed it that way (a rise can come from the other side blanking).
+  const moverFor = (i: number, d: number) => nodes[i].movers.find((m) => (m.side === "me") === d > 0);
+  const jumps = nodes
+    .map((nd, i) => ({ i, d: i > 0 && !steps[nd.step].now ? nd.win - nodes[i - 1].win : 0 }))
+    .filter((j) => Math.abs(j.d) >= 0.1 && moverFor(j.i, j.d))
     .sort((a, b) => Math.abs(b.d) - Math.abs(a.d))
     .slice(0, w < 520 ? 2 : 3)
     .map((j) => j.i);
@@ -67,15 +102,18 @@ export default function WinTimeline({ timeline, finished }: { timeline: Tl; fini
     const day = prev && fmtDay(prev) === fmtDay(s.kickoff) ? (narrow ? "·" : "") : fmtDay(s.kickoff);
     return narrow ? [day] : [day, fmtTime(s.kickoff)];
   };
-  const sel = hover ?? n - 1;
-  const h = steps[sel];
+  const sel = hover ?? nn - 1;
+  const hn = nodes[sel];
+  const h = steps[hn.step];
+  const lastNode = sel === nn - 1;
+  const lastNodeOfStep = (i: number) => i === nn - 1 || nodes[i + 1].step !== nodes[i].step;
   const clipId = "wt-clip";
 
   return (
     <section className="panel" aria-label="Win chance through the gameweek">
       <h2>
         Win chance through the week{" "}
-        <span>{finished ? "after each kickoff slot" : timeline.slotsLeft ? `${timeline.slotsLeft} slot${timeline.slotsLeft === 1 ? "" : "s"} still to play` : "after each kickoff slot"}</span>
+        <span>{!finished && timeline.slotsLeft ? `${timeline.slotsLeft} kickoff${timeline.slotsLeft === 1 ? "" : "s"} still to come` : "after each match"}</span>
       </h2>
       <div className="wt" ref={ref} onMouseLeave={() => setHover(null)}>
         {w > 0 && (
@@ -92,6 +130,11 @@ export default function WinTimeline({ timeline, finished }: { timeline: Tl; fini
             ))}
             <text className="wt-side me" x={LEFT + 4} y={TOP - 8}>You win</text>
             <text className="wt-side them" x={LEFT + 4} y={y(0) - 6}>They win</text>
+            {bands.map((b) => (
+              <g key={`b${b.step}`}>
+                <rect className="wt-band" x={b.x0} y={TOP} width={b.x1 - b.x0} height={H - TOP - BOTTOM} rx={4} />
+              </g>
+            ))}
             <path d={area} className="wt-area me" clipPath={`url(#${clipId}-top)`} />
             <path d={area} className="wt-area them" clipPath={`url(#${clipId}-bot)`} />
             <line className="wt-mid" x1={LEFT} x2={LEFT + innerW} y1={mid} y2={mid} />
@@ -99,31 +142,34 @@ export default function WinTimeline({ timeline, finished }: { timeline: Tl; fini
             <path d={line} className="wt-line" />
             {left > 0 && <line className="wt-future" x1={end} x2={LEFT + innerW} y1={y(steps[n - 1].win)} y2={y(steps[n - 1].win)} />}
 
+            {nodes.map((nd, i) => (
+              <circle key={nd.key} cx={nd.x} cy={y(nd.win)} r={sel === i ? 6 : nd.game && nd.x !== xs(nd.step) ? 2.5 : 4}
+                className={`wt-dot${steps[nd.step].now ? " now" : ""}${nd.game && nd.x !== xs(nd.step) ? " sub" : ""}`} />
+            ))}
             {steps.map((s, i) => (
-              <g key={s.key}>
-                <circle cx={xs(i)} cy={y(s.win)} r={sel === i ? 6 : 4} className={`wt-dot${s.now ? " now" : ""}`} />
-                <text className="wt-xlab" x={xs(i)} y={H - BOTTOM + 26} textAnchor={i === 0 ? "start" : i === n - 1 && !left ? "end" : "middle"}>
-                  <tspan x={xs(i)}>{xLabel(i)[0]}</tspan>
-                  {xLabel(i)[1] && <tspan x={xs(i)} dy={13}>{xLabel(i)[1]}</tspan>}
-                </text>
-              </g>
+              <text key={`x${s.key}`} className="wt-xlab" x={xs(i)} y={H - BOTTOM + 26} textAnchor={i === 0 ? "start" : i === n - 1 && !left ? "end" : "middle"}>
+                <tspan x={xs(i)}>{xLabel(i)[0]}</tspan>
+                {xLabel(i)[1] && <tspan x={xs(i)} dy={13}>{xLabel(i)[1]}</tspan>}
+              </text>
             ))}
             {jumps.map((i) => {
-              const s = steps[i], m = s.movers[0];
-              const up = s.win > steps[i - 1].win;
-              const ly = up ? Math.max(TOP + 10, y(s.win) - 10) : Math.min(H - BOTTOM - 4, y(s.win) + 18);
-              const anchor = xs(i) > LEFT + innerW * 0.8 ? "end" : "middle";
+              const nd = nodes[i];
+              const up = nd.win > nodes[i - 1].win;
+              const m = moverFor(i, nd.win - nodes[i - 1].win)!;
+              const ly = up ? Math.max(TOP + 10, y(nd.win) - 10) : Math.min(H - BOTTOM - 4, y(nd.win) + 18);
+              const anchor = nd.x > LEFT + innerW * 0.8 ? "end" : "middle";
               return (
-                <text key={`j${i}`} className={`wt-ann ${m.side}`} x={anchor === "end" ? xs(i) - 9 : xs(i)} y={ly} textAnchor={anchor}>
+                <text key={`j${i}`} className={`wt-ann ${m.side}`} x={anchor === "end" ? nd.x - 9 : nd.x} y={ly} textAnchor={anchor}>
                   {m.name} {m.side === "me" ? "+" : "−"}{m.points}
                 </text>
               );
             })}
-            {/* Hover targets: one column per step. */}
-            {steps.map((s, i) => {
-              const half = n > 1 ? innerW / (n - 1 + left) / 2 : innerW;
+            {/* Hover targets: one column per point, split halfway to its neighbours. */}
+            {nodes.map((nd, i) => {
+              const x0 = i === 0 ? LEFT : (nodes[i - 1].x + nd.x) / 2;
+              const x1 = i === nn - 1 ? LEFT + innerW : (nd.x + nodes[i + 1].x) / 2;
               return (
-                <rect key={`h${s.key}`} x={Math.max(LEFT, xs(i) - half)} y={TOP} width={half * 2} height={H - TOP - BOTTOM + 34} className="wt-hit"
+                <rect key={`h${nd.key}`} x={x0} y={TOP} width={Math.max(1, x1 - x0)} height={H - TOP - BOTTOM + 34} className="wt-hit"
                   onMouseEnter={() => setHover(i)} onClick={() => setHover(i)} />
               );
             })}
@@ -132,15 +178,23 @@ export default function WinTimeline({ timeline, finished }: { timeline: Tl; fini
       </div>
       <div className="wt-info" aria-live="polite">
         {w > 0 && (<>
-        <b>{h.now ? "Now" : h.kickoff ? `After ${fmtDay(h.kickoff)} ${fmtTime(h.kickoff)}` : "At the deadline"}</b>
-        <span className="num" style={{ color: h.win > 0.5 ? "var(--me-ink)" : h.win < 0.5 ? "var(--them-ink)" : undefined }}>
-          {finished && sel === n - 1 ? (h.win > 0.5 ? "You won" : h.win < 0.5 ? "You lost" : "Draw") : `${formatChance(h.win)} you win`}
+        <b>{h.now ? "Now" : h.kickoff ? `${hn.game ? "" : "After "}${fmtDay(h.kickoff)} ${fmtTime(h.kickoff)}` : "At the deadline"}</b>
+        {hn.game ? (
+          <>
+            <span>{hn.game.match} <span className="muted">(one of {hn.game.of} at that time)</span></span>
+            <span className="num" style={{ color: hn.game.share > 0 ? "var(--me-ink)" : hn.game.share < 0 ? "var(--them-ink)" : undefined }}>
+              {hn.game.share >= 0 ? "+" : "−"}{Math.abs(Math.round(hn.game.share * 100))} pts of win chance
+            </span>
+          </>
+        ) : null}
+        <span className="num" style={{ color: hn.win > 0.5 ? "var(--me-ink)" : hn.win < 0.5 ? "var(--them-ink)" : undefined }}>
+          {finished && lastNode ? (hn.win > 0.5 ? "You won" : hn.win < 0.5 ? "You lost" : "Draw") : `${hn.game && !lastNodeOfStep(sel) ? "≈" : ""}${formatChance(hn.win)} you win`}
         </span>
-        {h.matches.length > 0 && <span className="muted">{h.matches.join(" · ")}</span>}
-        {h.movers.map((m) => (
+        {!hn.game && h.matches.length > 0 && <span className="muted">{h.matches.join(" · ")}</span>}
+        {hn.movers.map((m) => (
           <span key={m.name} className={m.side}>{m.name} {m.side === "me" ? "+" : "−"}{m.points}</span>
         ))}
-        {sel > 0 && !h.now && h.movers.length === 0 && <span className="muted">No points for either team</span>}
+        {sel > 0 && !h.now && hn.movers.length === 0 && <span className="muted">No points for either team</span>}
         </>)}
       </div>
       <ol className="sr-only">
@@ -151,9 +205,9 @@ export default function WinTimeline({ timeline, finished }: { timeline: Tl; fini
         ))}
       </ol>
       <p className="small muted" style={{ margin: "6px 0 0" }}>
-        FPL gives points per match, not when in the match they came, so the line moves once per kickoff slot. Each step
-        re-runs the simulation with the finished matches fixed{finished ? "" : " and the rest still to play"}. Labels show who
-        moved the gap most; hover or tap a step for details.
+        FPL has no goal times, so the line moves once per match. Matches that kicked off together sit in a shaded
+        band; each step there is that match&apos;s fair share of the swing, so levels inside a band are approximate.
+        Hover or tap for details.
       </p>
     </section>
   );
