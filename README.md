@@ -82,7 +82,8 @@ Known simplification: a player on the pitch is assumed to stay on to full time.
       (Upstash Redis, about 50 KB a week). Recorded weeks replace the per-match shares with real moments: the win
       chance each time either team's points changed, with the match clock and score. Checked with a synthetic
       gameweek built from GW13: every stat replays exactly, minutes are exact 99.6% of the time (at most 4 off, just
-      after a substitution) and every player's final points match FPL. Weeks before recording started stay per match.
+      after a substitution) and every player's final points match FPL. Weeks before recording started stay per match. While a
+      gameweek is live, the match in progress shows its recorded moments up to "Now".
 
 ## Live recorder setup
 
