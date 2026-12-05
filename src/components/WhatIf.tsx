@@ -4,6 +4,7 @@ import { createContext, useContext, useMemo, useState, type ReactNode } from "re
 import type { WhatIfData, WhatIfPlayer } from "@/lib/matchup";
 import { RULES } from "@/lib/fpl/model";
 import { formatChance, simulateTeams, winChance, type Forced } from "@/lib/fpl/sim";
+import { voice as makeVoice, type Voice, type VoiceData } from "@/lib/voice";
 
 type Kind = "goal" | "assist" | "cs";
 interface Event { playerId: number; kind: Kind }
@@ -22,6 +23,7 @@ interface Ctx {
   clear: () => void;
   base: Outcome;
   now: Outcome;
+  v: Voice;
 }
 const WhatIfCtx = createContext<Ctx | null>(null);
 
@@ -53,7 +55,7 @@ function run(data: WhatIfData, forced: Forced): Outcome {
 }
 
 /** Holds the live what-if scenario; re-runs the simulation in the browser when it changes. */
-export function WhatIfProvider({ data, children }: { data: WhatIfData | null; children: ReactNode }) {
+export function WhatIfProvider({ data, voice, children }: { data: WhatIfData | null; voice?: VoiceData; children: ReactNode }) {
   const [open, setOpen] = useState<string | null>(null);
   const [rawEvents, setEvents] = useState<Event[]>([]);
   const byId = useMemo(() => new Map((data?.players ?? []).map((p) => [p.id, p])), [data]);
@@ -70,7 +72,7 @@ export function WhatIfProvider({ data, children }: { data: WhatIfData | null; ch
         : [...xs, e],
     );
   return (
-    <WhatIfCtx.Provider value={{ data, byId, open, setOpen, events, toggle, clear: () => setEvents([]), base, now }}>
+    <WhatIfCtx.Provider value={{ data, byId, open, setOpen, events, toggle, clear: () => setEvents([]), base, now, v: makeVoice(voice) }}>
       {children}
     </WhatIfCtx.Provider>
   );
@@ -120,8 +122,8 @@ export function WhatIfDrawer({ playerId, row }: { playerId: number; row: string 
 
   const gapEffect = (k: Kind) => eventPoints(p, k) * ((p.multMe ?? 0) - (p.multThem ?? 0));
   const benchNote =
-    p.multMe === 0 ? "He is on your bench: his points only count if he is autosubbed on." :
-    p.multThem === 0 ? "He is on their bench: his points only count if he is autosubbed on." :
+    p.multMe === 0 ? `He is on ${c.v.poss("me")} bench: his points only count if he is autosubbed on.` :
+    p.multThem === 0 ? `He is on ${c.v.poss("them")} bench: his points only count if he is autosubbed on.` :
     p.multMe !== null && p.multThem !== null && p.multMe === p.multThem ? "Both teams have him at the same multiplier, so his own points cancel out." :
     null;
 
@@ -140,7 +142,7 @@ export function WhatIfDrawer({ playerId, row }: { playerId: number; row: string 
             {label}
             {gapEffect(k) !== 0 && (
               <span className={gapEffect(k) > 0 ? "net-pos" : "net-neg"}>
-                {" "}{gapEffect(k) > 0 ? `+${gapEffect(k)} you` : `+${-gapEffect(k)} them`}
+                {" "}{gapEffect(k) > 0 ? `+${gapEffect(k)} ${c.v.obj("me")}` : `+${-gapEffect(k)} ${c.v.obj("them")}`}
               </span>
             )}
           </button>
@@ -164,10 +166,10 @@ function ScenarioResult() {
     <div className="whatif-result">
       <p className="small"><strong>If {scenario}:</strong></p>
       <ul className="facts">
-        <li><span>Your projected final</span><span className="num">{diffText(c.base.me, c.now.me)}</span></li>
-        <li><span>Their projected final</span><span className="num">{diffText(c.base.them, c.now.them)}</span></li>
+        <li><span>{c.v.Poss("me")} projected final</span><span className="num">{diffText(c.base.me, c.now.me)}</span></li>
+        <li><span>{c.v.Poss("them")} projected final</span><span className="num">{diffText(c.base.them, c.now.them)}</span></li>
         <li>
-          <span>Chance you win</span>
+          <span>Chance {c.v.does("me", "win", "wins")}</span>
           <strong className="num">{formatChance(c.base.win)} → {formatChance(c.now.win)}</strong>
         </li>
       </ul>

@@ -1,4 +1,5 @@
 import type { MatchupView, StillToPlaySide } from "@/lib/matchup";
+import { voice } from "@/lib/voice";
 import LocalTime from "./LocalTime";
 
 const fmt = (n: number) => n.toFixed(1);
@@ -18,6 +19,7 @@ function names(s: StillToPlaySide) {
 export default function StillToPlay({ view }: { view: MatchupView }) {
   const list = view.stillToPlay;
   if (!list) return null;
+  const v = voice(view.voice);
   const other = view.stillToPlayOther ?? { me: 0, them: 0 };
   const meTotal = list.reduce((a, f) => a + f.me.expected, 0) + other.me;
   const themTotal = list.reduce((a, f) => a + f.them.expected, 0) + other.them;
@@ -49,8 +51,8 @@ export default function StillToPlay({ view }: { view: MatchupView }) {
                   {f.me.expected <= 0.05 && f.them.expected <= 0.05 && <div className="none" style={{ flex: 1 }}>bench only</div>}
                 </div>
                 <div className="tl-who">
-                  <span><b className="me">You:</b> {names(f.me)}</span>
-                  <span><b className="them">Them:</b> {names(f.them)}</span>
+                  <span><b className="me">{v.shortTag("me")}:</b> {names(f.me)}</span>
+                  <span><b className="them">{v.spectator ? v.shortTag("them") : "Them"}:</b> {names(f.them)}</span>
                 </div>
               </li>
             ))}

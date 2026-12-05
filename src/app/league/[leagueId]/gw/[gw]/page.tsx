@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
-import { notFound } from "next/navigation";
+import Link from "next/link";
+import { notFound, redirect } from "next/navigation";
 import BiggestSwings from "@/components/BiggestSwings";
 import EntryPicker from "@/components/EntryPicker";
 import MatchupPanel from "@/components/MatchupPanel";
@@ -9,7 +10,8 @@ import ReviewSummary from "@/components/ReviewSummary";
 import TopBar from "@/components/TopBar";
 import { WhatIfProvider, WhatIfSummary } from "@/components/WhatIf";
 import { loadMatchup, ViewError, type MatchupView } from "@/lib/matchup";
-import type { ModeParam } from "@/lib/urls";
+import { viewHref, type ModeParam } from "@/lib/urls";
+import { spectatorVoice } from "@/lib/voice";
 
 export const dynamic = "force-dynamic";
 
@@ -45,6 +47,15 @@ export default async function Page({ params, searchParams }: { params: Params; s
 
   const mode: ModeParam =
     modeParam === "prep" || modeParam === "live" || modeParam === "review" ? modeParam : view.autoMode;
+  const explicitMode = mode !== view.autoMode ? mode : null;
+
+  // ?me= is the viewer's own team when they open a matchup they are not in.
+  const meRaw = posInt(one(sp.me));
+  const viewer = meRaw && meRaw !== entry && view.standings.some((r) => r.entryId === meRaw) ? meRaw : null;
+  // Their own match, opened from the opponent's side: show it the normal way round.
+  if (viewer && view.matchup?.them.entryId === viewer) redirect(viewHref(leagueId, gw, { entry: viewer, mode: explicitMode }));
+  const spectating = viewer !== null && !view.meMissing && !forcePick;
+  if (spectating && view.matchup) view.voice = spectatorVoice(view.matchup.me, view.matchup.them);
 
   const top = (
     <TopBar
@@ -55,6 +66,7 @@ export default async function Page({ params, searchParams }: { params: Params; s
       mode={mode}
       autoMode={view.autoMode}
       entry={entry}
+      me={spectating ? viewer : null}
       deadline={view.event.deadline}
       fetchedAt={view.fetchedAt}
     />
@@ -82,10 +94,18 @@ export default async function Page({ params, searchParams }: { params: Params; s
   return (
     <>
       {top}
-      <WhatIfProvider data={mode === "live" ? view.whatIf : null}>
+      <WhatIfProvider data={mode === "live" ? view.whatIf : null} voice={view.voice}>
+      {spectating && m && (
+        <div className="spectate-wrap">
+          <p className="spectate">
+            <span>Viewing <strong>{m.me.teamName}</strong> v <strong>{m.them.teamName}</strong></span>
+            <Link href={viewHref(leagueId, gw, { entry: viewer, mode: explicitMode })}>← Back to my match</Link>
+          </p>
+        </div>
+      )}
       <main className="grid">
         <aside className="col-left">
-          <LeagueColumn view={view} entry={entry} />
+          <LeagueColumn view={view} entry={entry} viewer={spectating ? viewer : entry} mode={explicitMode} />
         </aside>
 
         {mode === "prep" && view.prep && m ? (
@@ -93,6 +113,8 @@ export default async function Page({ params, searchParams }: { params: Params; s
             prep={view.prep}
             storageKey={`fpl-h2h:plan:${leagueId}:${gw}:${entry}`}
             meName={m.me.teamName}
+            meManager={m.me.managerName}
+            voice={view.voice}
             themName={m.them.teamName}
             themManager={m.them.managerName}
             gw={gw}
@@ -125,7 +147,7 @@ export default async function Page({ params, searchParams }: { params: Params; s
               </p>
             </section>
           )}
-          <SwitchTeamLink view={view} />
+          {!spectating && <SwitchTeamLink view={view} />}
         </div>
 
         <aside className="col-right">

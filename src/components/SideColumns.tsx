@@ -1,9 +1,15 @@
 import Link from "next/link";
 import type { MatchupView, Side } from "@/lib/matchup";
-import { viewHref } from "@/lib/urls";
+import { viewHref, type ModeParam } from "@/lib/urls";
+import { voice } from "@/lib/voice";
 import { CaptainLine, chipName } from "./MatchupPanel";
 
-export function LeagueColumn({ view, entry }: { view: MatchupView; entry: number | null }) {
+/**
+ * `entry` is the team on the left of the matchup being shown; `viewer` is the person's own team (the same unless they
+ * are looking at someone else's matchup). Each match in the gameweek list links to that matchup.
+ */
+export function LeagueColumn({ view, entry, viewer = entry, mode = null }: { view: MatchupView; entry: number | null; viewer?: number | null; mode?: ModeParam | null }) {
+  const v = voice(view.voice);
   const themId = view.matchup?.them.entryId;
   const started = view.autoMode !== "prep";
   const live = view.autoMode === "live";
@@ -38,8 +44,8 @@ export function LeagueColumn({ view, entry }: { view: MatchupView; entry: number
                       </span>
                     )}
                     {r.entryName}
-                    {r.entryId === entry && <span className="sr-only"> (you)</span>}
-                    {r.entryId === themId && <span className="sr-only"> (opponent)</span>}
+                    {!v.spectator && r.entryId === entry && <span className="sr-only"> (you)</span>}
+                    {!v.spectator && r.entryId === themId && <span className="sr-only"> (opponent)</span>}
                   </td>
                   <td className="form">
                     <span className="form-pills" aria-label={form.map((x) => RESULT_WORD[x.result]).join(", ") || "No results yet"}>
@@ -65,14 +71,17 @@ export function LeagueColumn({ view, entry }: { view: MatchupView; entry: number
       </section>
 
       <section className="panel" aria-label={`Gameweek ${view.gw} matches`}>
-        <h2>GW {view.gw} matches</h2>
+        <h2>GW {view.gw} matches <span>Tap to open</span></h2>
         <ul className="fixture-list">
           {view.matches.map((mt) => {
             const mine = mt.entry1.id === entry || mt.entry2.id === entry;
             const w1 = started && mt.live1 > mt.live2;
             const w2 = started && mt.live2 > mt.live1;
+            const hasViewer = mt.entry1.id === viewer || mt.entry2.id === viewer;
+            const href = viewHref(view.leagueId, view.gw, hasViewer ? { entry: viewer, mode } : { entry: mt.entry1.id, me: viewer, mode });
             return (
               <li key={mt.id} className={mine ? "mine" : undefined}>
+                <Link className="fx-row" href={href} aria-current={mine ? "page" : undefined} aria-label={`${mt.entry1.name} v ${mt.entry2.name}${hasViewer ? " (your match)" : ""}`}>
                 <span className={`l${w1 ? " won" : ""}`} title={mt.entry1.player}>
                   {mt.entry1.name}
                   {live && <span className="left">{mt.toPlay1} left</span>}
@@ -82,6 +91,7 @@ export function LeagueColumn({ view, entry }: { view: MatchupView; entry: number
                   {mt.entry2.name}
                   {live && <span className="left">{mt.toPlay2} left</span>}
                 </span>
+                </Link>
               </li>
             );
           })}
@@ -138,8 +148,8 @@ export function ScoreFacts({ view }: { view: MatchupView }) {
   return (
     <section className="panel" aria-label="How the score is built">
       <h2>How the score is built</h2>
-      <SideFacts side={m.me} label="You" cls="me" finished={view.event.finished} />
-      <SideFacts side={m.them} label="Opp" cls="them" finished={view.event.finished} />
+      <SideFacts side={m.me} label={voice(view.voice).shortTag("me")} cls="me" finished={view.event.finished} />
+      <SideFacts side={m.them} label={voice(view.voice).shortTag("them")} cls="them" finished={view.event.finished} />
       <p className="small muted">
         Score = players on the pitch (after autosubs) + captain bonus − hits.
         Points before hits are checked against FPL&apos;s own total.
