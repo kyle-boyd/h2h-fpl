@@ -14,6 +14,7 @@ interface Step {
   movers: Point["movers"];
   games?: Point["games"];
   events?: Point["events"];
+  inProgress?: boolean;
   now?: boolean;
 }
 /** A point on the line: a whole slot, or one match within a slot of several. */
@@ -67,7 +68,8 @@ export default function WinTimeline({ timeline, finished }: { timeline: Tl; fini
       ev.forEach((e, j) =>
         nodes.push({ key: `${s.key}e${j}`, step: i, x: x0 + e.frac * (xs(i) - x0 - 8), win: e.win, movers: e.movers, moment: { t: e.t, match: e.match, minute: e.minute, score: e.score } }),
       );
-      nodes.push({ key: s.key, step: i, x: xs(i), win: s.win, movers: [] });
+      // A finished slot ends on its own point (final whistle and confirmed bonus); one in progress runs on to "Now".
+      if (!s.inProgress) nodes.push({ key: s.key, step: i, x: xs(i), win: s.win, movers: [] });
       bands.push({ x0: x0 - 4, x1: xs(i) + 6, k: 0, step: i });
       return;
     }

@@ -27,6 +27,8 @@ export interface TimelinePoint {
    * recorder, with the win chance at each (the match clock and score as they stood). Replaces `games`.
    */
   events?: TimelineEvent[];
+  /** Live: this slot is still being played; `win` is the latest recorded moment, not the slot's end. */
+  inProgress?: boolean;
 }
 
 export interface TimelineEvent {
@@ -168,6 +170,14 @@ export function buildTimeline(args: {
   for (const [kickoff, fx] of slots) {
     if (!fx.every((f) => fixtureState(f) === "done")) {
       slotsLeft++;
+      // Live with a recording: show this slot's moments so far; the "now" point carries on from them.
+      const kick = Date.parse(kickoff) / 1000;
+      const sofar = fx.some((f) => f.started)
+        ? events?.filter((e) => fx.some((f) => f.id === e.fixtureId))
+            .map((e) => ({ t: e.t, match: e.match, minute: e.minute, score: e.score, win: e.win, movers: e.movers, frac: Math.max(0, Math.min(1, (e.t - kick) / 7200)) }))
+        : undefined;
+      if (sofar?.length)
+        points.push({ kickoff, win: sofar[sofar.length - 1].win, matches: fx.map(label), movers: [], events: sofar, inProgress: true });
       continue;
     }
     const before = new Set(done);
