@@ -10,7 +10,8 @@ import ReviewSummary from "@/components/ReviewSummary";
 import TopBar from "@/components/TopBar";
 import { WhatIfProvider, WhatIfSummary } from "@/components/WhatIf";
 import { loadMatchup, ViewError, type MatchupView } from "@/lib/matchup";
-import { viewHref, type ModeParam } from "@/lib/urls";
+import { matchupHref, viewHref, type ModeParam } from "@/lib/urls";
+import MatchupSelect from "@/components/MatchupSelect";
 import { spectatorVoice } from "@/lib/voice";
 
 export const dynamic = "force-dynamic";
@@ -89,20 +90,39 @@ export default async function Page({ params, searchParams }: { params: Params; s
   }
 
   const m = view.matchup;
+  const me = spectating ? viewer : entry;
+  const started = view.autoMode !== "prep";
+  // Each option reads the way its page does: the team on the left first. Your own match goes first in the list.
+  const options = view.matches.map((mt) => {
+    const { hasViewer, href } = matchupHref(leagueId, gw, mt, me, explicitMode);
+    const shown = mt.entry1.id === entry || mt.entry2.id === entry;
+    const left = shown ? entry : hasViewer ? me : mt.entry1.id;
+    const flip = mt.entry2.id === left;
+    const [a, b] = flip ? [mt.entry2, mt.entry1] : [mt.entry1, mt.entry2];
+    const [s1, s2] = flip ? [mt.live2, mt.live1] : [mt.live1, mt.live2];
+    const score = started ? `${s1}–${s2}` : "v";
+    return { href, current: shown, mine: hasViewer, label: `${hasViewer ? "Yours: " : ""}${a.name} ${score} ${b.name}` };
+  }).sort((x, y) => Number(y.mine) - Number(x.mine));
   const hasPicks = !!(m?.me.team && m?.them.team);
 
   return (
     <>
       {top}
       <WhatIfProvider data={mode === "live" ? view.whatIf : null} voice={view.voice}>
-      {spectating && m && (
-        <div className="spectate-wrap">
-          <p className="spectate">
-            <span>Viewing <strong>{m.me.teamName}</strong> v <strong>{m.them.teamName}</strong></span>
-            <Link href={viewHref(leagueId, gw, { entry: viewer, mode: explicitMode })}>← Back to my match</Link>
-          </p>
+      {/* Desktop: shown only when viewing someone else's match. Phones: always, with a matchup picker. */}
+      <div className={`spectate-wrap${spectating && m ? "" : " phone-only"}`}>
+        <div className="spectate">
+          {spectating && m && (
+            <span className="desktop-only">Viewing <strong>{m.me.teamName}</strong> v <strong>{m.them.teamName}</strong></span>
+          )}
+          <span className="phone-only mx-wrap"><MatchupSelect options={options} /></span>
+          {spectating && (
+            <Link href={viewHref(leagueId, gw, { entry: viewer, mode: explicitMode })}>
+              ← <span className="desktop-only">Back to </span>my match
+            </Link>
+          )}
         </div>
-      )}
+      </div>
       <main className="grid">
         <aside className="col-left">
           <LeagueColumn view={view} entry={entry} viewer={spectating ? viewer : entry} mode={explicitMode} />
