@@ -13,6 +13,21 @@ export function viewHref(leagueId: number, gw: number, opts: { entry?: number | 
   return `/league/${leagueId}/gw/${gw}${s ? `?${s}` : ""}`;
 }
 
+/** Link to one league match: the viewer's own match the normal way round, anyone else's with ?me=. */
+export function matchupHref(
+  leagueId: number,
+  gw: number,
+  match: { entry1: { id: number | null }; entry2: { id: number | null } },
+  viewer: number | null,
+  mode: ModeParam | null,
+) {
+  const hasViewer = viewer !== null && (match.entry1.id === viewer || match.entry2.id === viewer);
+  return {
+    hasViewer,
+    href: viewHref(leagueId, gw, hasViewer ? { entry: viewer, mode } : { entry: match.entry1.id, me: viewer, mode }),
+  };
+}
+
 export const entryStorageKey = (leagueId: number) => `fpl-h2h:entry:${leagueId}`;
 export const LAST_LEAGUE_KEY = "fpl-h2h:league";
 

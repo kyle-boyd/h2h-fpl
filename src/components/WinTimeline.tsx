@@ -140,10 +140,11 @@ export default function WinTimeline({ timeline, finished, voice }: { timeline: T
               <clipPath id={`${clipId}-top`}><rect x={0} y={0} width={w} height={mid} /></clipPath>
               <clipPath id={`${clipId}-bot`}><rect x={0} y={mid} width={w} height={H} /></clipPath>
             </defs>
+            {/* Mirrored scale: each edge is 100% for that side, the middle is a coin flip. */}
             {[0, 0.25, 0.75, 1].map((v) => (
               <g key={v}>
                 <line className="wt-grid" x1={LEFT} x2={LEFT + innerW} y1={y(v)} y2={y(v)} />
-                <text className="wt-ylab" x={LEFT - 6} y={y(v) + 4} textAnchor="end">{v * 100}%</text>
+                <text className={`wt-ylab ${v > 0.5 ? "me" : "them"}`} x={LEFT - 6} y={y(v) + 4} textAnchor="end">{Math.max(v, 1 - v) * 100}%</text>
               </g>
             ))}
             <text className="wt-side me" x={LEFT + 4} y={TOP - 8}>{v.Does("me", "win", "wins")}</text>
@@ -213,9 +214,7 @@ export default function WinTimeline({ timeline, finished, voice }: { timeline: T
         <span className="num" style={{ color: hn.win > 0.5 ? "var(--me-ink)" : hn.win < 0.5 ? "var(--them-ink)" : undefined }}>
           {finished && lastNode
             ? hn.win === 0.5 ? "Draw" : v.spectator ? v.Does(hn.win > 0.5 ? "me" : "them", "won", "won") : hn.win > 0.5 ? "You won" : "You lost"
-            : v.spectator
-            ? `${v.Poss("me")} win chance ${hn.game && !lastNodeOfStep(sel) ? "≈" : ""}${formatChance(hn.win)}`
-            : `${hn.game && !lastNodeOfStep(sel) ? "≈" : ""}${formatChance(hn.win)} you win`}
+            : `${hn.game && !lastNodeOfStep(sel) ? "≈" : ""}${hn.win === 0.5 ? "50/50" : `${formatChance(Math.max(hn.win, 1 - hn.win))} ${v.does(hn.win > 0.5 ? "me" : "them", "win", "wins")}`}`}
         </span>
         {!hn.game && !hn.moment && h.matches.length > 0 && <span className="muted">{h.matches.join(" · ")}</span>}
         {hn.movers.map((m) => (

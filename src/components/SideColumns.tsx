@@ -1,6 +1,6 @@
 import Link from "next/link";
 import type { MatchupView, Side } from "@/lib/matchup";
-import { viewHref, type ModeParam } from "@/lib/urls";
+import { matchupHref, viewHref, type ModeParam } from "@/lib/urls";
 import { voice } from "@/lib/voice";
 import { CaptainLine, chipName } from "./MatchupPanel";
 
@@ -77,8 +77,7 @@ export function LeagueColumn({ view, entry, viewer = entry, mode = null }: { vie
             const mine = mt.entry1.id === entry || mt.entry2.id === entry;
             const w1 = started && mt.live1 > mt.live2;
             const w2 = started && mt.live2 > mt.live1;
-            const hasViewer = mt.entry1.id === viewer || mt.entry2.id === viewer;
-            const href = viewHref(view.leagueId, view.gw, hasViewer ? { entry: viewer, mode } : { entry: mt.entry1.id, me: viewer, mode });
+            const { hasViewer, href } = matchupHref(view.leagueId, view.gw, mt, viewer ?? null, mode);
             return (
               <li key={mt.id} className={mine ? "mine" : undefined}>
                 <Link className="fx-row" href={href} aria-current={mine ? "page" : undefined} aria-label={`${mt.entry1.name} v ${mt.entry2.name}${hasViewer ? " (your match)" : ""}`}>

@@ -49,7 +49,8 @@ Behind an HTTPS proxy (e.g. a sandbox), Node's fetch needs `NODE_USE_ENV_PROXY=1
       not in adds `&me={your entry}` to the URL; the page then names both sides by manager first name ("Will leads
       by 2", "Cory's bench") instead of "you" and "them" (team names if the first names clash), shows a "Back to my
       match" bar, and hides the prep plan (plans are only for your own team). Wording lives in `src/lib/voice.ts`.
-      Opening your own match from the opponent's side redirects to the normal view.
+      Opening your own match from the opponent's side redirects to the normal view. On phones (where the match list
+      sits at the bottom) a matchup dropdown sits at the top of every gameweek page, your match first.
 
 ## Projection model
 

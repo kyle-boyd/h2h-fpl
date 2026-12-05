@@ -224,6 +224,7 @@ button, select, input { font: inherit; color: inherit; }
 .wt-xlab { fill: var(--muted); }
 .wt-side { font: 700 10px var(--font-score), sans-serif; letter-spacing: 0.14em; text-transform: uppercase; }
 .wt-side.me { fill: var(--me); } .wt-side.them { fill: var(--them); }
+.wt-ylab.me { fill: var(--me-ink); } .wt-ylab.them { fill: var(--them-ink); }
 .wt-area.me { fill: color-mix(in srgb, var(--me) 22%, transparent); }
 .wt-area.them { fill: color-mix(in srgb, var(--them) 22%, transparent); }
 .wt-line { fill: none; stroke: var(--ink); stroke-width: 2; stroke-linejoin: round; }
@@ -353,8 +354,21 @@ table.tbl { width: 100%; border-collapse: collapse; table-layout: fixed; }
 
 /* Looking at a matchup you are not in */
 .spectate-wrap { max-width: 1600px; margin: 0 auto; padding: 20px 24px 0; }
-.spectate-wrap + .grid { padding-top: 12px; }
+.spectate-wrap:not(.phone-only) + .grid { padding-top: 12px; }
 @media (max-width: 1100px) { .spectate-wrap { padding: 16px 16px 0; } }
+.phone-only { display: none !important; }
+@media (max-width: 1100px) {
+  .phone-only { display: revert !important; }
+  .desktop-only { display: none !important; }
+  .spectate-wrap + .grid { padding-top: 12px; }
+  .spectate-wrap .spectate { flex-wrap: nowrap; }
+}
+.mx-wrap { flex: 1; min-width: 0; }
+.mx-select { display: block; }
+.mx-select select {
+  width: 100%; max-width: 100%; font: 600 15px var(--font-body), sans-serif; color: var(--ink); background: var(--panel-2);
+  border: 1px solid var(--line-strong); border-radius: 8px; padding: 8px 10px; text-overflow: ellipsis;
+}
 .spectate { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 12px; margin: 0; padding: 8px 12px; border: 1px solid var(--line-strong); border-radius: 10px; background: var(--panel); font-size: 14px; }
 .spectate a { font-weight: 600; white-space: nowrap; }
 .fixture-list .fx-row:focus-visible { outline: 2px solid var(--me); outline-offset: -2px; }
