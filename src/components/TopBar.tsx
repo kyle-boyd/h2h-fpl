@@ -15,6 +15,8 @@ interface Props {
   mode: ModeParam;
   autoMode: ModeParam;
   entry: number | null;
+  /** The viewer's own team, when looking at someone else's matchup. */
+  me?: number | null;
   deadline: string;
   fetchedAt: string;
 }
@@ -41,7 +43,7 @@ function countdown(ms: number) {
   return d > 0 ? `${d}d ${h}h ${m}m` : `${h}h ${m}m ${s}s`;
 }
 
-export default function TopBar({ leagueId, leagueName, gw, events, mode, autoMode, entry, deadline, fetchedAt }: Props) {
+export default function TopBar({ leagueId, leagueName, gw, events, mode, autoMode, entry, me = null, deadline, fetchedAt }: Props) {
   const router = useRouter();
   const now = useNow(1000);
   const [refreshing, startRefresh] = useTransition();
@@ -86,22 +88,22 @@ export default function TopBar({ leagueId, leagueName, gw, events, mode, autoMod
       if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
       const t = e.target as HTMLElement | null;
       if (t && (t.tagName === "INPUT" || t.tagName === "SELECT" || t.tagName === "TEXTAREA" || t.isContentEditable)) return;
-      if (e.key === "ArrowLeft" && prev) router.push(viewHref(leagueId, prev, { entry }));
-      if (e.key === "ArrowRight" && next) router.push(viewHref(leagueId, next, { entry }));
+      if (e.key === "ArrowLeft" && prev) router.push(viewHref(leagueId, prev, { entry, me }));
+      if (e.key === "ArrowRight" && next) router.push(viewHref(leagueId, next, { entry, me }));
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [prev, next, leagueId, entry, router]);
+  }, [prev, next, leagueId, entry, me, router]);
 
   const deadlineMs = Date.parse(deadline);
 
   return (
     <header className="topbar">
-      <Link className="league" href={viewHref(leagueId, gw, { entry })}>{leagueName}</Link>
+      <Link className="league" href={viewHref(leagueId, gw, { entry: me ?? entry })}>{leagueName}</Link>
 
       <nav className="seg" aria-label="Gameweek">
         {prev ? (
-          <Link href={viewHref(leagueId, prev, { entry })} aria-label={`Previous gameweek, ${prev}`}>←</Link>
+          <Link href={viewHref(leagueId, prev, { entry, me })} aria-label={`Previous gameweek, ${prev}`}>←</Link>
         ) : (
           <span className="disabled" aria-hidden="true">←</span>
         )}
@@ -109,14 +111,14 @@ export default function TopBar({ leagueId, leagueName, gw, events, mode, autoMod
         <select
           id="gw-select"
           value={gw}
-          onChange={(e) => router.push(viewHref(leagueId, Number(e.target.value), { entry }))}
+          onChange={(e) => router.push(viewHref(leagueId, Number(e.target.value), { entry, me }))}
         >
           {events.map((e) => (
             <option key={e.id} value={e.id}>GW {e.id}</option>
           ))}
         </select>
         {next ? (
-          <Link href={viewHref(leagueId, next, { entry })} aria-label={`Next gameweek, ${next}`}>→</Link>
+          <Link href={viewHref(leagueId, next, { entry, me })} aria-label={`Next gameweek, ${next}`}>→</Link>
         ) : (
           <span className="disabled" aria-hidden="true">→</span>
         )}
@@ -126,7 +128,7 @@ export default function TopBar({ leagueId, leagueName, gw, events, mode, autoMod
         {(["prep", "live", "review"] as const).map((m) => (
           <Link
             key={m}
-            href={viewHref(leagueId, gw, { entry, mode: m === autoMode ? null : m })}
+            href={viewHref(leagueId, gw, { entry, me, mode: m === autoMode ? null : m })}
             aria-current={m === mode ? "true" : undefined}
             className={m === autoMode ? "auto" : undefined}
             title={m === autoMode ? "Automatic mode for this gameweek" : undefined}
@@ -136,7 +138,7 @@ export default function TopBar({ leagueId, leagueName, gw, events, mode, autoMod
         ))}
       </nav>
 
-      <Link className="season-link" href={seasonHref(leagueId, entry)}>Season</Link>
+      <Link className="season-link" href={seasonHref(leagueId, me ?? entry)}>Season</Link>
 
       <div className="status">
         {autoMode === "prep" && (

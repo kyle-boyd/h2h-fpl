@@ -45,6 +45,11 @@ Behind an HTTPS proxy (e.g. a sandbox), Node's fetch needs `NODE_USE_ENV_PROXY=1
       Season (`/league/{id}/season?entry=`): your gameweek-by-gameweek results (score, week rank, league position),
       and a teams x gameweeks matrix with W-D-L, expected wins from all-play and a luck column.
       Computed W-D-L and points match FPL's table for all 12 teams.
+- [x] Every matchup in the league is viewable: each match in the "GW matches" list links to it. Opening one you are
+      not in adds `&me={your entry}` to the URL; the page then names both sides by manager first name ("Will leads
+      by 2", "Cory's bench") instead of "you" and "them" (team names if the first names clash), shows a "Back to my
+      match" bar, and hides the prep plan (plans are only for your own team). Wording lives in `src/lib/voice.ts`.
+      Opening your own match from the opponent's side redirects to the normal view.
 
 ## Projection model
 

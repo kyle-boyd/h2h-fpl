@@ -1,4 +1,5 @@
 import "server-only";
+import type { VoiceData } from "./voice";
 import { unstable_cache } from "next/cache";
 import { FplError, fplGet, TTL } from "./fpl/client";
 import {
@@ -40,6 +41,8 @@ export interface Side {
 
 export interface MatchupView {
   leagueId: number;
+  /** Set by the page when the viewer is not in this matchup: both sides are named instead of "you" and "them". */
+  voice?: VoiceData;
   leagueName: string;
   gw: number;
   events: { id: number; name: string; deadline: string; finished: boolean }[];

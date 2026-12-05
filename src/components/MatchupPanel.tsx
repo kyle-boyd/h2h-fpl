@@ -2,6 +2,7 @@ import type { MatchupView } from "@/lib/matchup";
 import { positionShort, type ScoredPick } from "@/lib/fpl/score";
 import { formatChance } from "@/lib/fpl/sim";
 import { summaryLine } from "@/lib/review";
+import { voice } from "@/lib/voice";
 import LocalTime from "./LocalTime";
 import PlayerRow, { Badges, LABELS, fixtureText } from "./PlayerRow";
 import StillToPlay from "./StillToPlay";
@@ -29,10 +30,15 @@ export default function MatchupPanel({ view, finished }: { view: MatchupView; fi
   const g = m.groups!;
   const diff = me.netPoints - them.netPoints;
   const pf = view.projectedFinal;
+  const v = voice(view.voice);
+  // Spectating: always say who is ahead ("Sam leads by 4"), never "Kyle trails by 4".
+  const ahead = diff > 0 ? "me" : "them";
 
-  const verdict = finished
-    ? diff > 0 ? <>You won by <b>{diff}</b></> : diff < 0 ? <>You lost by <b>{-diff}</b></> : <b>Draw</b>
-    : diff > 0 ? <>You lead by <b>{diff}</b></> : diff < 0 ? <>You trail by <b>{-diff}</b></> : <b>Level</b>;
+  const verdict = diff === 0 ? <b>{finished ? "Draw" : "Level"}</b>
+    : v.spectator ? <>{finished ? v.Does(ahead, "won", "won") : v.Does(ahead, "lead", "leads")} by <b>{Math.abs(diff)}</b></>
+    : finished
+    ? diff > 0 ? <>You won by <b>{diff}</b></> : <>You lost by <b>{-diff}</b></>
+    : diff > 0 ? <>You lead by <b>{diff}</b></> : <>You trail by <b>{-diff}</b></>;
 
   const chips = (t: typeof me) => (t.chip || t.transferCost ? (
     <>
@@ -43,7 +49,7 @@ export default function MatchupPanel({ view, finished }: { view: MatchupView; fi
 
   const summary =
     finished && view.review
-      ? summaryLine(me, them, g, view.review.kickoff?.winChance ?? null)
+      ? summaryLine(me, them, g, view.review.kickoff?.winChance ?? null, v)
       : null;
 
   return (
@@ -54,14 +60,14 @@ export default function MatchupPanel({ view, finished }: { view: MatchupView; fi
         verdict={verdict}
         center={
           !finished && pf ? (
-            <span className="winline" title="Share of 4,000 simulations of the rest of the gameweek that you win (draws count half)">
+            <span className="winline" title={`Share of 4,000 simulations of the rest of the gameweek that ${v.subj("me")} ${v.spectator ? "wins" : "win"} (draws count half)`}>
               <span className="pct" style={{ color: pf.winChance >= 0.5 ? "var(--me)" : "var(--them)" }}>{formatChance(pf.winChance)}</span>
-              <span className="lbl">chance you win</span>
+              <span className="lbl">chance {v.does("me", "win", "wins")}</span>
             </span>
           ) : finished && view.review?.kickoff ? (
             <span className="winline" title="Win chance at the deadline, with the teams as picked">
               <span className="pct" style={{ fontSize: 28 }}>{formatChance(view.review.kickoff.winChance)}</span>
-              <span className="lbl">your chance at the deadline</span>
+              <span className="lbl">{v.poss("me")} chance at the deadline</span>
             </span>
           ) : null
         }
@@ -70,9 +76,10 @@ export default function MatchupPanel({ view, finished }: { view: MatchupView; fi
           right: !finished && pf ? <>Projected <b>{pf.them.mean}</b> ({pf.them.p10}–{pf.them.p90})</> : finished && view.review?.kickoff ? <>Expected <b>{view.review.kickoff.them.mean}</b></> : null,
         }}
         summary={summary}
+        tags={{ me: v.tag("me"), them: v.tag("them") }}
       />
 
-      {view.timeline && view.timeline.points.length > 0 && <WinTimeline timeline={view.timeline} finished={finished} />}
+      {view.timeline && view.timeline.points.length > 0 && <WinTimeline timeline={view.timeline} finished={finished} voice={view.voice} />}
 
       {!finished && <StillToPlay view={view} />}
 
@@ -82,11 +89,11 @@ export default function MatchupPanel({ view, finished }: { view: MatchupView; fi
         <h2>Bench <span>{me.chip === "bboost" || them.chip === "bboost" ? "Bench Boost: all 15 count" : "Does not count unless autosubbed on"}</span></h2>
         <div className="groups">
           <div>
-            <div className="group-head" style={{ marginTop: 0 }}><h3>Your bench</h3><span className="num muted">{me.benchPoints} pts left</span></div>
+            <div className="group-head" style={{ marginTop: 0 }}><h3>{v.Poss("me")} bench</h3><span className="num muted">{me.benchPoints} pts left</span></div>
             {me.picks.filter((p) => !p.counts).map((p) => <PlayerRow key={p.playerId} p={p} side="bench" />)}
           </div>
           <div>
-            <div className="group-head" style={{ marginTop: 0 }}><h3>Their bench</h3><span className="num muted">{them.benchPoints} pts left</span></div>
+            <div className="group-head" style={{ marginTop: 0 }}><h3>{v.Poss("them")} bench</h3><span className="num muted">{them.benchPoints} pts left</span></div>
             {them.picks.filter((p) => !p.counts).map((p) => <PlayerRow key={p.playerId} p={p} side="bench" />)}
           </div>
         </div>
@@ -107,6 +114,7 @@ function Differentials({ view }: { view: MatchupView }) {
   const hitsNet = them.transferCost - me.transferCost;
   const diff = me.netPoints - them.netPoints;
   const max = Math.max(1, ...[...g.onlyMine, ...g.onlyTheirs].map((p) => p.contribution));
+  const v = voice(view.voice);
 
   const rows: React.ReactNode[] = [];
   for (const pos of POSITIONS) {
@@ -133,9 +141,9 @@ function Differentials({ view }: { view: MatchupView }) {
     <section className="panel" aria-label="Differentials">
       <h2>Differentials decide the week <span>Shared players cancel out</span></h2>
       <p className="gap-eq num" aria-label="How the gap adds up">
-        <span><b className="me">{onlyMine}</b> only yours</span>
+        <span><b className="me">{onlyMine}</b> only {v.own("me")}</span>
         <span>−</span>
-        <span><b className="them">{onlyTheirs}</b> only theirs</span>
+        <span><b className="them">{onlyTheirs}</b> only {v.own("them")}</span>
         {sharedNet !== 0 && <><span>{sharedNet > 0 ? "+" : "−"}</span><span><b>{Math.abs(sharedNet)}</b> captain swing</span></>}
         {hitsNet !== 0 && <><span>{hitsNet > 0 ? "+" : "−"}</span><span><b>{Math.abs(hitsNet)}</b> hits</span></>}
         <span>=</span>
@@ -149,9 +157,9 @@ function Differentials({ view }: { view: MatchupView }) {
           {g.shared.map(({ mine, theirs, net }) => (
             <span key={mine.playerId} className={`shared-chip${net !== 0 ? " swing" : ""}`} title={net !== 0 ? "Different multiplier, so this player moves the gap" : "Same player both sides: cancels out"}>
               {mine.name}
-              {mine.isCaptain && theirs.isCaptain ? " · C both" : mine.isCaptain ? " · your C" : theirs.isCaptain ? " · their C" : ""}
+              {mine.isCaptain && theirs.isCaptain ? " · C both" : mine.isCaptain ? ` · ${v.poss("me")} C` : theirs.isCaptain ? ` · ${v.poss("them")} C` : ""}
               <b className="num">{mine.contribution === theirs.contribution ? mine.contribution : `${mine.contribution} v ${theirs.contribution}`}</b>
-              {net !== 0 && <span className={net > 0 ? "net-pos" : "net-neg"}>{net > 0 ? `+${net} you` : `+${-net} them`}</span>}
+              {net !== 0 && <span className={net > 0 ? "net-pos" : "net-neg"}>{net > 0 ? `+${net} ${v.obj("me")}` : `+${-net} ${v.obj("them")}`}</span>}
               <WhatIfToggle playerId={mine.playerId} name={mine.name} row={`shared:${mine.playerId}`} />
             </span>
           ))}

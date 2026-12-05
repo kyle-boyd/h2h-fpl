@@ -7,6 +7,7 @@ import { projectTeam, simTeamFromProj, type PlayerProj, type ProjRow, type ProjT
 import { formatChance, marginStats, simulateTeams, winChance } from "@/lib/fpl/sim";
 import type { PrepData } from "@/lib/matchup";
 import { readStorage, writeStorage } from "@/lib/urls";
+import { voice as makeVoice, type VoiceData } from "@/lib/voice";
 
 const POS = { 1: "GKP", 2: "DEF", 3: "MID", 4: "FWD" } as const;
 const money = (tenths: number) => `£${(tenths / 10).toFixed(1)}m`;
@@ -76,6 +77,8 @@ export default function PrepView({
   prep,
   storageKey,
   meName,
+  meManager,
+  voice,
   themName,
   themManager,
   gw,
@@ -84,24 +87,30 @@ export default function PrepView({
   prep: PrepData;
   storageKey: string;
   meName: string;
+  meManager: string;
+  voice?: VoiceData;
   themName: string;
   themManager: string;
   gw: number;
   deadline: string;
 }) {
+  const v = makeVoice(voice);
   const players = useMemo(() => new Map(prep.players.map((p) => [p.id, p])), [prep.players]);
   const [plan, setPlan] = useState<Plan>(EMPTY);
   const [query, setQuery] = useState("");
 
   useEffect(() => {
+    // Someone else's matchup: show their likely team as is; plans are only for your own.
+    if (v.spectator) return;
     try {
       const raw = readStorage(storageKey);
       if (raw) setPlan({ ...EMPTY, ...JSON.parse(raw) });
     } catch {
       /* ignore bad saved plan */
     }
-  }, [storageKey]);
+  }, [storageKey, v.spectator]);
   const save = (p: Plan) => {
+    if (v.spectator) return;
     setPlan(p);
     writeStorage(storageKey, JSON.stringify(p));
   };
@@ -178,7 +187,7 @@ export default function PrepView({
         <VersusHero
           me={{
             name: meName,
-            sub: <>Likely XI from GW {prep.me.fromGw}</>,
+            sub: v.spectator ? <>{meManager} · likely XI from GW {prep.me.fromGw}</> : <>Likely XI from GW {prep.me.fromGw}</>,
             score: Math.round(sims.me.mean),
           }}
           them={{
@@ -188,19 +197,20 @@ export default function PrepView({
           }}
           verdict={
             <>
-              {sims.win >= 0.6 ? "You're favourite" : sims.win <= 0.4 ? "They're favourite" : "Close to a coin flip"} · projected
+              {sims.win >= 0.6 ? (v.spectator ? `${v.Subj("me")} is favourite` : "You're favourite") : sims.win <= 0.4 ? (v.spectator ? `${v.Subj("them")} is favourite` : "They're favourite") : "Close to a coin flip"} · projected
             </>
           }
           center={
-            <span className="winline" title="Share of 2,500 simulated gameweeks that you win (draws count half)">
+            <span className="winline" title={`Share of 2,500 simulated gameweeks that ${v.does("me", "win", "wins")} (draws count half)`}>
               <span className="pct" style={{ color: sims.win >= 0.5 ? "var(--me)" : "var(--them)" }}>{formatChance(sims.win)}</span>
-              <span className="lbl">chance you win</span>
+              <span className="lbl">chance {v.does("me", "win", "wins")}</span>
             </span>
           }
           axis={{
             left: <>Likely <b>{sims.me.p10.toFixed(0)}–{sims.me.p90.toFixed(0)}</b></>,
             right: <>Likely <b>{sims.them.p10.toFixed(0)}–{sims.them.p90.toFixed(0)}</b></>,
           }}
+          tags={{ me: v.tag("me"), them: v.tag("them") }}
         />
         <p className="notice small" style={{ marginTop: 12 }}>
           <strong>Likely, not locked.</strong> Both teams are last gameweek&apos;s picks; transfers and captain changes made
@@ -211,6 +221,7 @@ export default function PrepView({
           {prep.them.note && <> {prep.them.note}</>}
         </p>
 
+        {!v.spectator && (
         <section className="panel" aria-label="Your plan">
           <h2>Your plan for GW {gw}</h2>
           <div className="plan-grid">
@@ -328,13 +339,14 @@ export default function PrepView({
             <span className="small muted">Deadline <LocalTime iso={deadline} opts={LONG} fallback="…" /></span>
           </p>
         </section>
+        )}
 
         <section className="panel" aria-label="Likely teams">
           <h2>Likely teams, projected</h2>
           <div className="groups">
             <div>
               <div className="group-head">
-                <h3 style={{ color: "var(--me)" }}>Only yours</h3>
+                <h3 style={{ color: "var(--me)" }}>Only {v.own("me")}</h3>
                 <span className="sum num" style={{ color: "var(--me)" }}>
                   {g.onlyMine.reduce((s, r) => s + r.contribution, 0).toFixed(1)}
                 </span>
@@ -343,7 +355,7 @@ export default function PrepView({
             </div>
             <div>
               <div className="group-head">
-                <h3 style={{ color: "var(--them)" }}>Only theirs</h3>
+                <h3 style={{ color: "var(--them)" }}>Only {v.own("them")}</h3>
                 <span className="sum num" style={{ color: "var(--them)" }}>
                   {g.onlyTheirs.reduce((s, r) => s + r.contribution, 0).toFixed(1)}
                 </span>
@@ -360,8 +372,8 @@ export default function PrepView({
               <span className="small">{POS[mine.player.position]}</span>
               <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
                 {mine.player.name} <span className="small muted">{mine.player.teamShort}</span>
-                {mine.isCaptain && <span className="badge">You C</span>}
-                {theirs.isCaptain && <span className="badge">Their C</span>}
+                {mine.isCaptain && <span className="badge">{v.shortTag("me")} C</span>}
+                {theirs.isCaptain && <span className="badge">{v.spectator ? v.shortTag("them") : "Their"} C</span>}
               </span>
               <span className="c num">{mine.contribution.toFixed(1)}</span>
               <span className="c num">{theirs.contribution.toFixed(1)}</span>
@@ -370,11 +382,11 @@ export default function PrepView({
           ))}
           <div className="groups" style={{ marginTop: 12 }}>
             <div>
-              <div className="group-head"><h3>Your bench</h3></div>
+              <div className="group-head"><h3>{v.Poss("me")} bench</h3></div>
               {me.rows.filter((r) => !r.counts).map((r) => <Row key={r.player.id} r={r} side="bench" />)}
             </div>
             <div>
-              <div className="group-head"><h3>Their bench</h3></div>
+              <div className="group-head"><h3>{v.Poss("them")} bench</h3></div>
               {themBase.rows.filter((r) => !r.counts).map((r) => <Row key={r.player.id} r={r} side="bench" />)}
             </div>
           </div>
@@ -384,7 +396,7 @@ export default function PrepView({
       <aside>
         <section className="panel" aria-label="Differential finder">
           <h2>Differential finder</h2>
-          <h3 style={{ color: "var(--me)" }}>Your edge</h3>
+          <h3 style={{ color: "var(--me)" }}>{v.Poss("me")} edge</h3>
           <ul className="facts">
             {g.onlyMine.slice().sort((a, b) => b.contribution - a.contribution).map((r) => (
               <li key={r.player.id}>
@@ -396,7 +408,7 @@ export default function PrepView({
               </li>
             ))}
           </ul>
-          <h3 style={{ color: "var(--them)" }}>Their edge</h3>
+          <h3 style={{ color: "var(--them)" }}>{v.Poss("them")} edge</h3>
           <ul className="facts">
             {g.onlyTheirs.slice().sort((a, b) => b.contribution - a.contribution).map((r) => (
               <li key={r.player.id}>
@@ -410,10 +422,10 @@ export default function PrepView({
           </ul>
         </section>
 
-        <section className="panel" aria-label="Opponent weak spots">
-          <h2>Their weak spots</h2>
+        <section className="panel" aria-label="Weak spots">
+          <h2>{v.Poss("them")} weak spots</h2>
           {weakSpots.length === 0 ? (
-            <p className="muted small">Nothing obvious: no injuries, blanks or tough fixtures in their likely XI.</p>
+            <p className="muted small">Nothing obvious: no injuries, blanks or tough fixtures in {v.poss("them")} likely XI.</p>
           ) : (
             <ul className="facts">
               {weakSpots.map(({ r, reasons }) => (
@@ -427,7 +439,7 @@ export default function PrepView({
         </section>
 
         <section className="panel" aria-label="League stakes">
-          <h2>League stakes</h2>
+          <h2>League stakes{v.spectator && <span>for {v.obj("me")}</span>}</h2>
           <ul className="facts">
             {prep.stakes.map((s) => (
               <li key={s.result}>

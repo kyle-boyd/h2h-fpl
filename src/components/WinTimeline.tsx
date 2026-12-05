@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { MatchupView } from "@/lib/matchup";
 import { formatChance } from "@/lib/fpl/sim";
+import { voice as makeVoice, type VoiceData } from "@/lib/voice";
 
 type Tl = NonNullable<MatchupView["timeline"]>;
 type Point = Tl["points"][number];
@@ -34,7 +35,8 @@ const TIME: Intl.DateTimeFormatOptions = { hour: "numeric", minute: "2-digit" };
 const H = 226, TOP = 22, BOTTOM = 46, LEFT = 40, RIGHT = 14;
 
 /** Your win chance through the gameweek, one step per kickoff slot, shaded by who it favours. */
-export default function WinTimeline({ timeline, finished }: { timeline: Tl; finished: boolean }) {
+export default function WinTimeline({ timeline, finished, voice }: { timeline: Tl; finished: boolean; voice?: VoiceData }) {
+  const v = makeVoice(voice);
   const ref = useRef<HTMLDivElement>(null);
   const [w, setW] = useState(0);
   const [hover, setHover] = useState<number | null>(null);
@@ -133,7 +135,7 @@ export default function WinTimeline({ timeline, finished }: { timeline: Tl; fini
       </h2>
       <div className="wt" ref={ref} onMouseLeave={() => setHover(null)}>
         {w > 0 && (
-          <svg width={w} height={H} role="img" aria-label={`Your win chance went from ${formatChance(steps[0].win)} at the deadline to ${formatChance(steps[n - 1].win)}${finished ? " at the end" : " now"}.`}>
+          <svg width={w} height={H} role="img" aria-label={`${v.Poss("me")} win chance went from ${formatChance(steps[0].win)} at the deadline to ${formatChance(steps[n - 1].win)}${finished ? " at the end" : " now"}.`}>
             <defs>
               <clipPath id={`${clipId}-top`}><rect x={0} y={0} width={w} height={mid} /></clipPath>
               <clipPath id={`${clipId}-bot`}><rect x={0} y={mid} width={w} height={H} /></clipPath>
@@ -144,8 +146,8 @@ export default function WinTimeline({ timeline, finished }: { timeline: Tl; fini
                 <text className="wt-ylab" x={LEFT - 6} y={y(v) + 4} textAnchor="end">{v * 100}%</text>
               </g>
             ))}
-            <text className="wt-side me" x={LEFT + 4} y={TOP - 8}>You win</text>
-            <text className="wt-side them" x={LEFT + 4} y={y(0) - 6}>They win</text>
+            <text className="wt-side me" x={LEFT + 4} y={TOP - 8}>{v.Does("me", "win", "wins")}</text>
+            <text className="wt-side them" x={LEFT + 4} y={y(0) - 6}>{v.Does("them", "win", "wins")}</text>
             {bands.map((b) => (
               <g key={`b${b.step}`}>
                 <rect className="wt-band" x={b.x0} y={TOP} width={b.x1 - b.x0} height={H - TOP - BOTTOM} rx={4} />
@@ -209,7 +211,11 @@ export default function WinTimeline({ timeline, finished }: { timeline: Tl; fini
           </>
         ) : null}
         <span className="num" style={{ color: hn.win > 0.5 ? "var(--me-ink)" : hn.win < 0.5 ? "var(--them-ink)" : undefined }}>
-          {finished && lastNode ? (hn.win > 0.5 ? "You won" : hn.win < 0.5 ? "You lost" : "Draw") : `${hn.game && !lastNodeOfStep(sel) ? "≈" : ""}${formatChance(hn.win)} you win`}
+          {finished && lastNode
+            ? hn.win === 0.5 ? "Draw" : v.spectator ? v.Does(hn.win > 0.5 ? "me" : "them", "won", "won") : hn.win > 0.5 ? "You won" : "You lost"
+            : v.spectator
+            ? `${v.Poss("me")} win chance ${hn.game && !lastNodeOfStep(sel) ? "≈" : ""}${formatChance(hn.win)}`
+            : `${hn.game && !lastNodeOfStep(sel) ? "≈" : ""}${formatChance(hn.win)} you win`}
         </span>
         {!hn.game && !hn.moment && h.matches.length > 0 && <span className="muted">{h.matches.join(" · ")}</span>}
         {hn.movers.map((m) => (

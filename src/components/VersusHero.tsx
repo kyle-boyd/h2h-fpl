@@ -15,15 +15,17 @@ interface Props {
   verdict: ReactNode;
   axis: { left: ReactNode; right: ReactNode };
   summary?: { kicker: string; text: ReactNode } | null;
+  /** Side labels; "You" / "Opponent" unless viewing someone else's matchup. */
+  tags?: { me: string; them: string };
 }
 
 /** You v them: names, big scores, the verdict and the win chance. The week's story is in the timeline below. */
-export default function VersusHero({ me, them, center, verdict, axis, summary }: Props) {
+export default function VersusHero({ me, them, center, verdict, axis, summary, tags = { me: "You", them: "Opponent" } }: Props) {
   return (
     <section className="panel vs" aria-label="Score">
       <div className="vs-top">
         <div className="vs-side me">
-          <span className="tag me">You</span>
+          <span className="tag me">{tags.me}</span>
           <span className="vs-name" title={me.name}>{me.name}</span>
           <span className="vs-sub">{me.sub}</span>
           {me.chips && <span className="vs-chips">{me.chips}</span>}
@@ -37,7 +39,7 @@ export default function VersusHero({ me, them, center, verdict, axis, summary }:
           <div className="vs-verdict">{verdict}</div>
         </div>
         <div className="vs-side them">
-          <span className="tag them">Opponent</span>
+          <span className="tag them">{tags.them}</span>
           <span className="vs-name" title={them.name}>{them.name}</span>
           <span className="vs-sub">{them.sub}</span>
           {them.chips && <span className="vs-chips">{them.chips}</span>}

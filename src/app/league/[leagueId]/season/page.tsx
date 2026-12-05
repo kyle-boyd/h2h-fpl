@@ -90,7 +90,7 @@ export default async function SeasonPage({ params, searchParams }: { params: Par
                       return (
                         <td key={gw} className={`cell ${c.result}`}>
                           <Link
-                            href={viewHref(leagueId, gw, { entry: r.entryId, mode: "review" })}
+                            href={viewHref(leagueId, gw, { entry: r.entryId, me: entry, mode: "review" })}
                             title={`GW ${gw}: ${RESULT_WORD[c.result]} ${c.pf}–${c.pa} v ${c.oppName}. ${ordinal(c.weekRank)} highest score of ${n}. ${ordinal(c.position)} after this week.`}
                           >
                             <span className="res">{c.result}</span>

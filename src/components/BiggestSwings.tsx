@@ -1,5 +1,6 @@
 import type { MatchupView } from "@/lib/matchup";
 import type { ScoredPick } from "@/lib/fpl/score";
+import { voice } from "@/lib/voice";
 
 interface Swing {
   key: string;
@@ -17,19 +18,20 @@ const left = (p: ScoredPick) => p.state === "notStarted" || p.state === "playing
 export function swings(view: MatchupView): Swing[] {
   const g = view.matchup?.groups;
   if (!g) return [];
+  const v = voice(view.voice);
   const out: Swing[] = [
     ...g.onlyMine.map((p) => ({
-      key: `m${p.playerId}`, name: p.name + capText(p), detail: "only you", effect: p.contribution,
+      key: `m${p.playerId}`, name: p.name + capText(p), detail: `only ${v.obj("me")}`, effect: p.contribution,
       provisional: p.provisionalBonus > 0, stillToPlay: left(p),
     })),
     ...g.onlyTheirs.map((p) => ({
-      key: `t${p.playerId}`, name: p.name + capText(p), detail: "only them", effect: -p.contribution,
+      key: `t${p.playerId}`, name: p.name + capText(p), detail: `only ${v.obj("them")}`, effect: -p.contribution,
       provisional: p.provisionalBonus > 0, stillToPlay: left(p),
     })),
     ...g.shared.map(({ mine, theirs, net }) => ({
       key: `s${mine.playerId}`,
       name: mine.name,
-      detail: mine.isCaptain ? "shared, your captain" : theirs.isCaptain ? "shared, their captain" : "shared",
+      detail: mine.isCaptain ? `shared, ${v.poss("me")} captain` : theirs.isCaptain ? `shared, ${v.poss("them")} captain` : "shared",
       effect: net, provisional: mine.provisionalBonus > 0, stillToPlay: left(mine),
     })),
   ];
@@ -39,9 +41,10 @@ export function swings(view: MatchupView): Swing[] {
 export default function BiggestSwings({ view, live }: { view: MatchupView; live: boolean }) {
   const list = swings(view).slice(0, 8);
   const max = Math.max(1, ...list.map((s) => Math.abs(s.effect)));
+  const v = voice(view.voice);
   return (
     <section className="panel" aria-label="Biggest swings">
-      <h2>Biggest swings <span>you → · ← them</span></h2>
+      <h2>Biggest swings <span>{v.obj("me")} → · ← {v.obj("them")}</span></h2>
       {list.length === 0 ? (
         <p className="muted small" style={{ margin: 0 }}>Nothing has moved the gap yet.</p>
       ) : (
@@ -49,7 +52,7 @@ export default function BiggestSwings({ view, live }: { view: MatchupView; live:
           {list.map((s) => {
             const w = (Math.abs(s.effect) / max) * 40; // % of the track, per side
             const mine = s.effect > 0;
-            const label = `${s.name}: ${mine ? `+${s.effect} to you` : `+${-s.effect} to them`}, ${s.detail}`;
+            const label = `${s.name}: ${mine ? `+${s.effect} to ${v.obj("me")}` : `+${-s.effect} to ${v.obj("them")}`}, ${s.detail}`;
             return (
               <div key={s.key} className="sw" title={label}>
                 <span className="sw-lbl">
