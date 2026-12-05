@@ -36,7 +36,7 @@ export function Badges({ p, showCaptaincy = true }: { p: ScoredPick; showCaptain
       {showCaptaincy && p.pickedCaptain && !p.isCaptain && <span className="badge vc" title="Picked captain, did not play">C (no)</span>}
       {showCaptaincy && p.pickedVice && !p.isCaptain && <span className="badge vc" title="Vice captain">V</span>}
       {p.role === "subIn" && <span className="badge in" title="Came on as an automatic sub">Sub on</span>}
-      {p.role === "subOut" && <span className="badge out" title="Replaced by an automatic sub">Subbed off</span>}
+      {p.role === "subOut" && <span className="badge out" title="Did not play, so a bench player came on in his place (automatic sub)">Didn&apos;t play · replaced</span>}
       {p.subPending && (
         <span className="badge pending" title="Did not play. A bench player whose game is not over yet may come on.">Sub waiting</span>
       )}

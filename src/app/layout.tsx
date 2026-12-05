@@ -1,5 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import { Barlow_Condensed, Inter, Space_Grotesk } from "next/font/google";
+import { Suspense } from "react";
+import NavPending from "@/components/NavPending";
 import "./globals.css";
 
 const body = Inter({ subsets: ["latin", "latin-ext"], variable: "--font-body", display: "swap" });
@@ -26,7 +28,10 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
       <head>
         <script dangerouslySetInnerHTML={{ __html: THEME_SCRIPT }} />
       </head>
-      <body>{children}</body>
+      <body>
+        {children}
+        <Suspense fallback={null}><NavPending /></Suspense>
+      </body>
     </html>
   );
 }

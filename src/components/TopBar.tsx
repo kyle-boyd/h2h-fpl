@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, useTransition } from "react";
 import { seasonHref, viewHref, type ModeParam } from "@/lib/urls";
 import LocalTime, { LONG } from "./LocalTime";
+import { announceNavigation } from "./NavPending";
 import ThemeToggle from "./ThemeToggle";
 
 interface Props {
@@ -88,8 +89,10 @@ export default function TopBar({ leagueId, leagueName, gw, events, mode, autoMod
       if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
       const t = e.target as HTMLElement | null;
       if (t && (t.tagName === "INPUT" || t.tagName === "SELECT" || t.tagName === "TEXTAREA" || t.isContentEditable)) return;
-      if (e.key === "ArrowLeft" && prev) router.push(viewHref(leagueId, prev, { entry, me }));
-      if (e.key === "ArrowRight" && next) router.push(viewHref(leagueId, next, { entry, me }));
+      const to = e.key === "ArrowLeft" ? prev : e.key === "ArrowRight" ? next : null;
+      if (!to) return;
+      announceNavigation();
+      router.push(viewHref(leagueId, to, { entry, me }));
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -111,7 +114,10 @@ export default function TopBar({ leagueId, leagueName, gw, events, mode, autoMod
         <select
           id="gw-select"
           value={gw}
-          onChange={(e) => router.push(viewHref(leagueId, Number(e.target.value), { entry, me }))}
+          onChange={(e) => {
+            announceNavigation();
+            router.push(viewHref(leagueId, Number(e.target.value), { entry, me }));
+          }}
         >
           {events.map((e) => (
             <option key={e.id} value={e.id}>GW {e.id}</option>
