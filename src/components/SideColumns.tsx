@@ -2,6 +2,7 @@ import Link from "next/link";
 import type { MatchupView, Side } from "@/lib/matchup";
 import { matchupHref, viewHref, type ModeParam } from "@/lib/urls";
 import { voice } from "@/lib/voice";
+import LinkRow from "./LinkRow";
 import { CaptainLine, chipName } from "./MatchupPanel";
 
 /**
@@ -14,6 +15,12 @@ export function LeagueColumn({ view, entry, viewer = entry, mode = null }: { vie
   const started = view.autoMode !== "prep";
   const live = view.autoMode === "live";
   const formById = new Map(view.form.map((f) => [f.entryId, f.results]));
+  // Each team in the table links to its matchup this week, with that team on the left.
+  const viewerOpp = view.matches.find((mt) => mt.entry1.id === viewer || mt.entry2.id === viewer);
+  const teamHref = (id: number) =>
+    id === viewer || (viewerOpp && (viewerOpp.entry1.id === id || viewerOpp.entry2.id === id))
+      ? viewHref(view.leagueId, view.gw, { entry: viewer, mode })
+      : viewHref(view.leagueId, view.gw, { entry: id, me: viewer, mode });
   return (
     <>
       <section className="panel" aria-label="League table">
@@ -35,15 +42,17 @@ export function LeagueColumn({ view, entry, viewer = entry, mode = null }: { vie
               const l = r.lost + (r.liveResult === "L" ? 1 : 0);
               const form = formById.get(r.entryId) ?? [];
               return (
-                <tr key={r.entryId} className={r.entryId === entry ? "me" : r.entryId === themId ? "them" : undefined}>
+                <LinkRow key={r.entryId} href={teamHref(r.entryId)} className={r.entryId === entry ? "me" : r.entryId === themId ? "them" : undefined}>
                   <td className="num">{r.liveRank}</td>
                   <td className="name" title={`${r.entryName} · ${r.playerName} · ${w}-${d}-${l} · ${r.livePointsFor} points scored`}>
+                    <Link className="row-link" href={teamHref(r.entryId)}>
                     {move !== 0 && (
                       <span className={move > 0 ? "up" : "down"} aria-label={move > 0 ? `up ${move}` : `down ${-move}`}>
                         {move > 0 ? "▲" : "▼"}{" "}
                       </span>
                     )}
                     {r.entryName}
+                    </Link>
                     {!v.spectator && r.entryId === entry && <span className="sr-only"> (you)</span>}
                     {!v.spectator && r.entryId === themId && <span className="sr-only"> (opponent)</span>}
                   </td>
@@ -57,7 +66,7 @@ export function LeagueColumn({ view, entry, viewer = entry, mode = null }: { vie
                     </span>
                   </td>
                   <td className="num pts">{r.livePoints}</td>
-                </tr>
+                </LinkRow>
               );
             })}
           </tbody>
@@ -66,7 +75,7 @@ export function LeagueColumn({ view, entry, viewer = entry, mode = null }: { vie
           {view.tableIsLive
             ? `Includes GW ${view.gw} results${live ? " as they stand now" : ""}. ▲▼ = change vs FPL's saved table.`
             : view.autoMode === "review" ? "FPL's current table (not as it stood in this gameweek)." : "FPL's current table."}{" "}
-          Hover a team for W-D-L and points scored.
+          Tap a team to open its matchup; hover for W-D-L and points scored.
         </p>
       </section>
 

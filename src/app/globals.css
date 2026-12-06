@@ -155,6 +155,35 @@ button, select, input { font: inherit; color: inherit; }
   background-image: linear-gradient(45deg, transparent 50%, currentColor 50%), linear-gradient(135deg, currentColor 50%, transparent 50%);
   background-position: calc(100% - 12px) 52%, calc(100% - 8px) 52%; background-size: 4px 4px; background-repeat: no-repeat; }
 .seg select option { color: initial; }
+
+/* Gameweek picker: app-styled menu for mouse/trackpad, the phone's own picker on touch screens */
+.gwp { position: relative; display: flex; }
+.gwp-btn { cursor: pointer; color: var(--ink) !important; padding-right: 22px !important; white-space: nowrap;
+  background-image: linear-gradient(45deg, transparent 50%, currentColor 50%), linear-gradient(135deg, currentColor 50%, transparent 50%) !important;
+  background-position: calc(100% - 12px) 52%, calc(100% - 8px) 52% !important; background-size: 4px 4px !important; background-repeat: no-repeat !important; }
+.gwp-btn:hover, .gwp-btn[aria-expanded="true"] { background-color: var(--panel) !important; }
+.gwp-native { display: none; }
+@media (hover: none), (pointer: coarse) {
+  .gwp-btn, .gwp-menu { display: none !important; }
+  .gwp-native { display: block; }
+}
+.gwp-menu {
+  position: absolute; top: calc(100% + 6px); left: 50%; transform: translateX(-50%); z-index: 30;
+  width: 190px; max-height: 340px; overflow-y: auto; margin: 0; padding: 4px; list-style: none;
+  background: var(--panel); border: 1px solid var(--line-strong); border-radius: 10px; box-shadow: 0 10px 30px rgba(15, 23, 42, 0.18);
+}
+.gwp-menu:focus { outline: none; }
+.gwp-menu li { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; padding: 6px 10px; border-radius: 7px; cursor: pointer; font-weight: 600; font-size: 13px; color: var(--ink); }
+.gwp-menu li small { font-weight: 500; font-size: 11px; color: var(--faint); display: inline-flex; align-items: center; gap: 5px; }
+.gwp-menu li.live small { color: var(--live); font-weight: 600; }
+.gwp-menu li.active { background: var(--bg); }
+.gwp-menu li[aria-selected="true"] { background: var(--me-soft); color: var(--me-ink); }
+.gwp-menu li[aria-selected="true"] small { color: var(--me-ink); }
+
+/* iOS zooms in when a field under 16px is focused, and stays zoomed: keep form fields at 16px on touch screens. */
+@media (hover: none), (pointer: coarse) {
+  select, input, textarea { font-size: 16px !important; }
+}
 .seg .disabled { opacity: 0.35; }
 .seg a[aria-current="true"] { background: var(--panel); color: var(--ink); box-shadow: 0 1px 2px rgba(15, 23, 42, 0.12), inset 0 0 0 1px var(--line); }
 .seg a.auto::after { content: ""; display: inline-block; width: 6px; height: 6px; margin-left: 6px; border-radius: 50%; background: var(--live); vertical-align: 1px; }
@@ -342,6 +371,10 @@ table.tbl { width: 100%; border-collapse: collapse; table-layout: fixed; }
 .tbl th { font-weight: 500; color: var(--muted); font-size: 12px; }
 .tbl td.name, .tbl th.name { text-align: left; overflow: hidden; text-overflow: ellipsis; }
 .tbl td.form { text-align: left; }
+.tbl .row-link { text-decoration: none; color: inherit; }
+.tbl tr.link-row { cursor: pointer; }
+.tbl tr.link-row:hover td { background: var(--panel-2); }
+.tbl tr.link-row:hover .row-link { text-decoration: underline; text-underline-offset: 2px; }
 .tbl tr.me td { background: var(--me-soft); }
 .tbl tr.them td { background: var(--them-soft); }
 .tbl tr.me td:first-child { box-shadow: inset 3px 0 var(--me); }
@@ -485,6 +518,20 @@ table.matrix { border-collapse: separate; border-spacing: 2px; font-size: 12px; 
 /* ---------- small screens ---------- */
 @media (max-width: 720px) {
   .topbar { padding: 10px 16px; gap: 10px; }
+  /* Bigger gameweek picker: its own full-width row with large tap targets. */
+  .topbar nav[aria-label="Gameweek"] { order: 1; width: 100%; padding: 4px; }
+  .topbar nav[aria-label="Gameweek"] > a, .topbar nav[aria-label="Gameweek"] > span { flex: none; min-width: 52px; padding: 10px 0; font-size: 18px; }
+  .topbar nav[aria-label="Gameweek"] .gwp { flex: 1; }
+  .topbar nav[aria-label="Gameweek"] .gwp-native, .topbar nav[aria-label="Gameweek"] .gwp-btn { width: 100%; padding: 10px 28px; font-size: 17px; text-align: center; text-align-last: center; }
+  .topbar nav[aria-label="Mode"] { order: 2; }
+  .topbar .season-link { order: 2; }
+  .topbar .status { order: 3; }
+  .status .refresh, .status .refresh .small, .refresh button { white-space: nowrap; }
+}
+@media (max-width: 400px) {
+  /* Narrow phones (iPhone SE): the Live tab already has a green dot, so drop the LIVE label to fit one line. */
+  .status .livepill { display: none; }
+  .status { gap: 8px; }
   .status { margin-left: 0; width: 100%; justify-content: space-between; }
   .vs { padding: 16px; }
   .vs-top { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }

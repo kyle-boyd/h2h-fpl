@@ -6,6 +6,7 @@ import { useEffect, useRef, useState, useTransition } from "react";
 import { seasonHref, viewHref, type ModeParam } from "@/lib/urls";
 import LocalTime, { LONG } from "./LocalTime";
 import { announceNavigation } from "./NavPending";
+import GwPicker from "./GwPicker";
 import ThemeToggle from "./ThemeToggle";
 
 interface Props {
@@ -110,19 +111,7 @@ export default function TopBar({ leagueId, leagueName, gw, events, mode, autoMod
         ) : (
           <span className="disabled" aria-hidden="true">←</span>
         )}
-        <label className="sr-only" htmlFor="gw-select">Gameweek</label>
-        <select
-          id="gw-select"
-          value={gw}
-          onChange={(e) => {
-            announceNavigation();
-            router.push(viewHref(leagueId, Number(e.target.value), { entry, me }));
-          }}
-        >
-          {events.map((e) => (
-            <option key={e.id} value={e.id}>GW {e.id}</option>
-          ))}
-        </select>
+        <GwPicker gw={gw} events={events} hrefFor={(id) => viewHref(leagueId, id, { entry, me })} />
         {next ? (
           <Link href={viewHref(leagueId, next, { entry, me })} aria-label={`Next gameweek, ${next}`}>→</Link>
         ) : (

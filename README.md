@@ -55,6 +55,9 @@ Behind an HTTPS proxy (e.g. a sandbox), Node's fetch needs `NODE_USE_ENV_PROXY=1
       has fully arrived (a Suspense fallback only showed at the very end, adding ~300 ms). So `NavPending` swaps the
       page body for a skeleton as soon as a link, dropdown or arrow key heads to another matchup page, and removes
       it when the new URL is in place. The live refresh does not trigger it.
+- [x] Gameweek picker: an app-styled menu on desktop (status per gameweek, keyboard support), the phone's own
+      picker on touch screens, on its own large row on phones. Form fields are 16px on touch screens so iOS does not
+      zoom in when one is tapped. Every team in the league table opens its matchup.
 
 ## Projection model
 
