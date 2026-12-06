@@ -1,6 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
+import { announceNavigation } from "./NavPending";
 
 export interface MatchupOption {
   href: string;
@@ -15,7 +16,10 @@ export default function MatchupSelect({ options }: { options: MatchupOption[] })
   return (
     <label className="mx-select">
       <span className="sr-only">Matchup</span>
-      <select value={current} onChange={(e) => router.push(e.target.value)}>
+      <select value={current} onChange={(e) => {
+        announceNavigation();
+        router.push(e.target.value);
+      }}>
         {!current && <option value="">Pick a matchup</option>}
         {options.map((o) => (
           <option key={o.href} value={o.href}>{o.label}</option>
