@@ -45,7 +45,14 @@ export default function ScoreRangeChart({ me, them, runs }: { me: Side; them: Si
       }
       return c.map((k) => k / s.length);
     };
-    return { lo, hi, nb, a: hist(me.samples), b: hist(them.samples) };
+    // Percentile of each bar: share of weeks below it plus half of those on it (mid-rank), so the bar holding the
+    // median reads 50th.
+    const pctl = (h: number[]) => {
+      let below = 0;
+      return h.map((s) => { const p = below + s / 2; below += s; return p; });
+    };
+    const a = hist(me.samples), b = hist(them.samples);
+    return { lo, hi, nb, a, b, pa: pctl(a), pb: pctl(b) };
   }, [me.samples, them.samples]);
 
   const plotH = H - TOP - BOTTOM;
@@ -81,7 +88,12 @@ export default function ScoreRangeChart({ me, them, runs }: { me: Side; them: Si
     setHover(Math.max(0, Math.min(data.nb - 1, i)));
   };
 
-  const pct = (s: number) => (s < 0.005 && s > 0 ? "<1%" : `${Math.round(s * 100)}%`);
+  const ordinal = (n: number) => {
+    const s = ["th", "st", "nd", "rd"], v = n % 100;
+    return n + (s[(v - 20) % 10] || s[v] || s[0]);
+  };
+  // "1st" and "99th" at the ends: below 1 or above 99 reads as never/always, which a simulation cannot promise.
+  const pctile = (p: number) => `${ordinal(Math.min(99, Math.max(1, Math.round(p * 100))))} percentile`;
   const hb = hover;
 
   return (
@@ -91,8 +103,9 @@ export default function ScoreRangeChart({ me, them, runs }: { me: Side; them: Si
           Likely scores
           <InfoTip label="How to read this chart" align="left">
             Each outline shows how often a team scored each total across {runs.toLocaleString()} simulated gameweeks: the
-            taller, the more likely. Where the outlines overlap, either team can win. The bars underneath show the middle
-            80% of outcomes and the dot the average. Changes in your plan update it.
+            taller, the more likely. Where the outlines overlap, either team can win. The bars underneath run from the
+            10th to the 90th percentile, and the dot is the average. Hovering a score gives its percentile for each team:
+            the share of simulated weeks in which that team scored less. Changes in your plan update it.
           </InfoTip>
         </span>
         <span className="src-legend" aria-hidden="true">
@@ -141,14 +154,13 @@ export default function ScoreRangeChart({ me, them, runs }: { me: Side; them: Si
       <div className="wt-info" aria-live="polite">
         {w > 0 && (hb === null ? (
           <span className="muted">
-            Average <b className="num">{Math.round(me.mean)}</b> v <b className="num">{Math.round(them.mean)}</b>. Hover or tap the chart for the chance of each score.
+            Average <b className="num">{Math.round(me.mean)}</b> v <b className="num">{Math.round(them.mean)}</b>. Hover or tap the chart to see where a score ranks for each team.
           </span>
         ) : (
           <>
             <strong className="num">{data.lo + hb * BIN}–{data.lo + hb * BIN + BIN - 1} pts</strong>
-            <span className="me">{me.label} {pct(data.a[hb])}</span>
-            <span className="them">{them.label} {pct(data.b[hb])}</span>
-            <span className="muted small">of simulated weeks</span>
+            <span className="me">{me.label}: {pctile(data.pa[hb])}</span>
+            <span className="them">{them.label}: {pctile(data.pb[hb])}</span>
           </>
         ))}
       </div>
