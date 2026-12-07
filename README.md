@@ -100,6 +100,9 @@ Known simplification: a player on the pitch is assumed to stay on to full time.
 
 ## Live recorder setup
 
+If FPL is down or updating (it is, for a while after each gameweek), a call answers 200 with `status: "skipped: …"` and writes nothing; the next call records everything that changed in between. Only other failures (Upstash, bugs) return 5xx, so cron-job.org's failure emails mean something needs fixing.
+
+
 1. Vercel project > Storage > Upstash for Redis (free plan) > connect it to this project. That adds
    `KV_REST_API_URL` and `KV_REST_API_TOKEN`.
 2. Vercel project > Settings > Environment Variables: add `CRON_SECRET`, a long random string
