@@ -58,6 +58,10 @@ Behind an HTTPS proxy (e.g. a sandbox), Node's fetch needs `NODE_USE_ENV_PROXY=1
 - [x] Gameweek picker: an app-styled menu on desktop (status per gameweek, keyboard support), the phone's own
       picker on touch screens, on its own large row on phones. Form fields are 16px on touch screens so iOS does not
       zoom in when one is tapped. Every team in the league table opens its matchup.
+- [x] Simplified pages: each fact shown once. Removed the "How the score is built", "Biggest swings",
+      "Differential finder" and "Their weak spots" panels (their content is in the hero, Differentials or the player
+      rows); the luck check keeps only all-play and best/worst picks; finished benches and prep benches collapse to
+      one line. Explanations sit behind an `InfoTip` (hover with a mouse, tap on a phone).
 
 ## Projection model
 

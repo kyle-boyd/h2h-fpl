@@ -1,5 +1,6 @@
 import type { MatchupView, StillToPlaySide } from "@/lib/matchup";
 import { voice } from "@/lib/voice";
+import InfoTip from "./InfoTip";
 import LocalTime from "./LocalTime";
 
 const fmt = (n: number) => n.toFixed(1);
@@ -27,7 +28,15 @@ export default function StillToPlay({ view }: { view: MatchupView }) {
 
   return (
     <section className="panel" aria-label="Still to play">
-      <h2>Still to play <span>{list.length ? `${list.length} match${list.length === 1 ? "" : "es"}` : ""}</span></h2>
+      <h2>
+        <span>
+          Still to play
+          <InfoTip label="About these numbers" align="left">
+            Points each side expects from each match, from the same simulation as the projected final, after likely
+            autosubs and captaincy. Score now + still to come = projected final.
+          </InfoTip>
+        </span>
+        <span>{list.length ? `${list.length} match${list.length === 1 ? "" : "es"}` : ""}</span></h2>
       {list.length === 0 ? (
         <p className="muted small" style={{ margin: 0 }}>No matches left that involve either team.</p>
       ) : (
@@ -77,10 +86,6 @@ export default function StillToPlay({ view }: { view: MatchupView }) {
             <b className="me num">{sgn(meTotal)}</b>
             <b className="them num">{sgn(themTotal)}</b>
           </div>
-          <p className="small muted" style={{ margin: "8px 0 0" }}>
-            From the same simulation as the projected final, after likely autosubs and captaincy, so score now + still to
-            come = projected final.
-          </p>
         </>
       )}
     </section>

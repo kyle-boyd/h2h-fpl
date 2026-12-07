@@ -6,6 +6,8 @@ export interface HeroSide {
   chips?: ReactNode;
   /** The big number: live score, final score, or projected score in prep. */
   score: number;
+  /** Shown on hovering the score (e.g. the check against FPL's own total). */
+  scoreNote?: string;
 }
 
 interface Props {
@@ -32,9 +34,9 @@ export default function VersusHero({ me, them, center, verdict, axis, summary, t
         </div>
         <div className="vs-center">
           <div className="vs-scores" aria-label={`${me.score} to ${them.score}`}>
-            <span className="score-big me">{me.score}</span>
+            <span className="score-big me" title={me.scoreNote}>{me.score}</span>
             <span className="score-dash" aria-hidden="true" />
-            <span className="score-big them">{them.score}</span>
+            <span className="score-big them" title={them.scoreNote}>{them.score}</span>
           </div>
           <div className="vs-verdict">{verdict}</div>
         </div>

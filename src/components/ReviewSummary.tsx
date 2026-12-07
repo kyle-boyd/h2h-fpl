@@ -1,8 +1,8 @@
 import type { MatchupView } from "@/lib/matchup";
-import { bestWorst, luckWord } from "@/lib/review";
+import { bestWorst } from "@/lib/review";
 import type { ScoredPick } from "@/lib/fpl/score";
-import { formatChance } from "@/lib/fpl/sim";
 import { voice } from "@/lib/voice";
+import InfoTip from "./InfoTip";
 
 
 function PickList({ title, picks, expected }: { title: string; picks: ScoredPick[]; expected: Record<number, number> }) {
@@ -29,56 +29,30 @@ export default function ReviewSummary({ view }: { view: MatchupView }) {
   const m = view.matchup!;
   const me = m.me.team!;
   const them = m.them.team!;
-  const diff = me.netPoints - them.netPoints;
   const r = view.review;
   const mine = bestWorst(me);
   const theirs = bestWorst(them);
   const expected = r?.expected ?? {};
   const v = voice(view.voice);
 
+  // The deadline chance, expected and actual scores and the luck verdict are in the hero; this panel keeps what
+  // is only here: how the score ranked league-wide, and who over- or under-delivered against expectations.
   return (
     <section className="panel" aria-label="Review">
-      <h2>Luck check</h2>
-      {r?.kickoff ? (
-        <>
-        <ul className="facts">
-          <li>
-            <span title="With the teams as picked, before any match started">{v.spectator ? `${v.Poss("me")} win chance at the deadline` : "Win chance at the deadline"}</span>
-            <span className="num">{formatChance(r.kickoff.winChance)}</span>
-          </li>
-          <li>
-            <span>Expected score at the deadline</span>
-            <span className="num">
-              <span style={{ color: "var(--me)" }}>{r.kickoff.me.mean}</span> v{" "}
-              <span style={{ color: "var(--them)" }}>{r.kickoff.them.mean}</span>
-            </span>
-          </li>
-          <li>
-            <span>Actual score</span>
-            <span className="num">
-              <span style={{ color: "var(--me)" }}>{me.netPoints}</span> v{" "}
-              <span style={{ color: "var(--them)" }}>{them.netPoints}</span>
-            </span>
-          </li>
-          <li><strong>{luckWord(r.kickoff.winChance, diff, v)}</strong><span /></li>
-        </ul>
-        {r.basedOnGws < 4 && (
-          <p className="small notice" style={{ margin: "6px 0" }}>
-            Rough: the model had only {r.basedOnGws} earlier gameweek{r.basedOnGws === 1 ? "" : "s"} to learn from, and
-            early-season projections run low.
-          </p>
-        )}
-        </>
-      ) : (
-        <p className="small muted">No projection for the first gameweek (no earlier weeks to learn from).</p>
-      )}
+      <h2>
+        Luck check
+        <InfoTip label="Where these numbers come from">
+          &ldquo;Exp&rdquo; and the deadline win chance come from the projection model using only earlier gameweeks,
+          simulated 4,000 times with the teams as picked (before autosubs).
+          {r?.kickoff && r.basedOnGws < 4 && ` Rough this week: the model had only ${r.basedOnGws} earlier gameweek${r.basedOnGws === 1 ? "" : "s"} to learn from.`}
+        </InfoTip>
+      </h2>
       {r && (
-        <p className="small">
+        <p className="small" style={{ marginTop: 0 }}>
           {v.Poss("me")} {me.netPoints} would have beaten <strong>{r.allPlay.beat}</strong> of {r.allPlay.of} teams this week
           {r.allPlay.drew ? ` (drawn with ${r.allPlay.drew})` : ""}.
         </p>
       )}
-
       <h3><span className="tag me" style={{ padding: "1px 6px", borderRadius: 4 }}>{v.shortTag("me")}</span> {m.me.teamName}</h3>
       <ul className="facts">
         <PickList title="Best" picks={mine.best} expected={expected} />
@@ -89,10 +63,6 @@ export default function ReviewSummary({ view }: { view: MatchupView }) {
         <PickList title="Best" picks={theirs.best} expected={expected} />
         <PickList title="Worst" picks={theirs.worst} expected={expected} />
       </ul>
-      <p className="small muted">
-        &ldquo;Exp&rdquo; and the deadline win chance come from the projection model using only earlier gameweeks,
-        simulated 4,000 times with the teams as picked (before autosubs).
-      </p>
     </section>
   );
 }

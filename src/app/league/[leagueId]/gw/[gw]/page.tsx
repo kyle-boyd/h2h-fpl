@@ -1,10 +1,9 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
-import BiggestSwings from "@/components/BiggestSwings";
 import EntryPicker from "@/components/EntryPicker";
 import MatchupPanel from "@/components/MatchupPanel";
-import { LeagueColumn, ScoreFacts, SwitchTeamLink } from "@/components/SideColumns";
+import { LeagueColumn, SwitchTeamLink } from "@/components/SideColumns";
 import PrepView from "@/components/PrepView";
 import ReviewSummary from "@/components/ReviewSummary";
 import TopBar from "@/components/TopBar";
@@ -138,7 +137,6 @@ export default async function Page({ params, searchParams }: { params: Params; s
             themName={m.them.teamName}
             themManager={m.them.managerName}
             gw={gw}
-            deadline={view.event.deadline}
           />
         ) : (
         <>
@@ -174,15 +172,11 @@ export default async function Page({ params, searchParams }: { params: Params; s
           {mode === "review" && !view.event.finished && (
             <section className="panel"><h2>Review</h2><p className="muted small">The review appears once every match in this gameweek is finished.</p></section>
           )}
-          {mode !== "prep" && hasPicks ? (
+          {mode !== "prep" && hasPicks && (
             <>
               {mode === "review" && view.event.finished && <ReviewSummary view={view} />}
               {mode === "live" && view.whatIf && <WhatIfSummary />}
-              <BiggestSwings view={view} live={view.autoMode === "live"} />
-              <ScoreFacts view={view} />
             </>
-          ) : (
-            <section className="panel"><h2>Differential finder</h2><p className="muted small">Available in prep mode, before the deadline.</p></section>
           )}
         </aside>
         </>
