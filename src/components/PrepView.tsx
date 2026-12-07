@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import BenchPair from "./BenchPair";
 import InfoTip from "./InfoTip";
+import { TipBadge } from "./PlayerRow";
 import { Pitch, PitchPair } from "./Pitch";
 import TeamViewToggle from "./TeamViewToggle";
 import ScoreRangeChart from "./ScoreRangeChart";
@@ -28,6 +29,16 @@ function flag(p: PlayerProj) {
   if (p.availability < 1) return `${Math.round(p.availability * 100)}% chance of playing${p.news ? ` · ${p.news}` : ""}`;
   return null;
 }
+/** Doubt over playing as a short "✕ 50%" badge; FPL's news on hover or tap. */
+function Avail({ p }: { p: PlayerProj }) {
+  if (p.availability >= 1) return null;
+  const pct = Math.round(p.availability * 100);
+  return (
+    <TipBadge text={`✕ ${pct}%`} kind={pct >= 75 ? "doubt" : "out"} label={`${pct}% chance of playing`}>
+      {pct}% chance of playing{p.news ? `. ${p.news}` : ""}
+    </TipBadge>
+  );
+}
 
 interface Plan {
   captainId: number | null;
@@ -43,16 +54,16 @@ function Row({ r, side }: { r: ProjRow; side: "me" | "them" | "bench" | "shared"
       <span className="pos">{POS[r.player.position]}</span>
       <div style={{ minWidth: 0 }}>
         <div className="nm">
-          {r.player.name} <span className="muted small">{r.player.teamShort}</span>
-          {r.isCaptain && <span className="badge">C ×{r.multiplier}</span>}
-          {r.isVice && !r.isCaptain && <span className="badge vc">V</span>}
-          {r.transferredIn && <span className="badge in">New</span>}
-          {r.role === "subIn" && <span className="badge in">Likely sub on</span>}
-          {r.role === "subOut" && <span className="badge out">Likely out</span>}
+          <span className="nm-t">{r.player.name} <span className="muted small">{r.player.teamShort}</span></span>
+          {r.isCaptain && <span className="badge" title="Captain">C ×{r.multiplier}</span>}
+          {r.isVice && !r.isCaptain && <span className="badge vc" title="Vice captain">V</span>}
+          {r.transferredIn && <TipBadge text="New" kind="in" label="Planned transfer">Coming in with the transfer in your plan.</TipBadge>}
+          {r.role === "subIn" && <TipBadge text="On" kind="in" label="Likely sub on">Likely to come off the bench, as a starter is not expected to play.</TipBadge>}
+          {r.role === "subOut" && <TipBadge text="Out" kind="out" label="Likely out">Not expected to play, so a bench player likely comes on.</TipBadge>}
+          <Avail p={r.player} />
         </div>
-        <div className="sub">
+        <div className="sub" title={`${fixtureText(r.player)} · form ${r.player.form.toFixed(1)}${f ? ` · ${f}` : ""}`}>
           {fixtureText(r.player)} · form {r.player.form.toFixed(1)}
-          {f && <span className="warn"> · {f}</span>}
         </div>
       </div>
       <span className="sub num">{r.multiplier > 1 ? `${r.player.proj} × ${r.multiplier}` : ""}</span>

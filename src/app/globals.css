@@ -303,9 +303,10 @@ button, select, input { font: inherit; color: inherit; }
 .bf-name .whatif-btn { flex: none; margin: 0; }
 .bf-name small { color: var(--muted); font-weight: 400; margin-left: 3px; }
 .bf-meta { font-size: 12px; color: var(--muted); }
-.bf-meta summary { cursor: pointer; list-style: none; display: flex; flex-wrap: wrap; align-items: center; gap: 2px 4px; }
+.bf-meta summary { cursor: pointer; list-style: none; display: flex; flex-wrap: nowrap; align-items: center; gap: 2px 4px; white-space: nowrap; }
+.bf-meta summary > * { flex: none; }
 .bf-cell.me .bf-meta summary { justify-content: flex-end; }
-.bf-fx { white-space: nowrap; }
+.bf-meta summary > .bf-fx { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .bf-meta summary .badge { margin-left: 0; }
 .bf-meta summary::-webkit-details-marker { display: none; }
 .bf-meta ul { margin: 4px 0 2px; padding: 0; list-style: none; text-align: left; }
@@ -341,13 +342,21 @@ button, select, input { font: inherit; color: inherit; }
 .prow.shared { color: var(--muted); }
 .prow.bench { background: transparent; color: var(--muted); box-shadow: inset 0 0 0 1px var(--line); }
 .prow .pos { font-size: 11px; color: var(--faint); font-weight: 600; letter-spacing: 0.04em; }
-.prow .nm { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink); }
-.prow .sub { font-size: 12px; color: var(--muted); }
+/* Every row is two lines whatever it carries: the name gives way to badges, details ellipsize, extras sit in tips. */
+.prow .nm { font-weight: 600; white-space: nowrap; color: var(--ink); display: flex; align-items: center; min-width: 0; }
+.prow .nm-t { min-width: 0; overflow: hidden; text-overflow: ellipsis; margin-right: 2px; }
+.prow .nm > :not(.nm-t) { flex: none; }
+.prow .sub { font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .prow .pts { font: 700 20px var(--font-display), sans-serif; text-align: right; min-width: 40px; color: var(--ink); }
-.badge { font-size: 11px; font-weight: 700; padding: 1px 5px; border-radius: 4px; background: var(--ink); color: var(--panel); margin-left: 4px; white-space: nowrap; }
+.badge { font-size: 11px; line-height: 14px; font-weight: 700; padding: 1px 5px; border-radius: 4px; background: var(--ink); color: var(--panel); margin-left: 4px; white-space: nowrap; }
 .badge.vc { background: transparent; color: var(--ink); box-shadow: inset 0 0 0 1px var(--ink); }
 .badge.in { background: var(--good); color: var(--panel); }
 .badge.out { background: var(--bad); color: var(--panel); }
+.badge.doubt { background: transparent; color: var(--warn-ink); box-shadow: inset 0 0 0 1px var(--warn-line); }
+/* A badge that opens a tip: looks like a badge, behaves like a button. */
+.itip.itip-badge { margin-left: 4px; }
+.itip-badge > button.badge { padding: 0 5px; line-height: 15px; margin-left: 0; border: 0; cursor: pointer; font-family: inherit; line-height: inherit; }
+.bf-meta .itip.itip-badge { margin-left: 0; }
 .badge.chip { background: var(--chip); color: var(--panel); }
 .badge.prov { background: transparent; color: var(--warn-ink); box-shadow: inset 0 0 0 1px var(--warn-line); }
 .badge.pending { background: transparent; color: var(--muted); box-shadow: inset 0 0 0 1px var(--line-strong); }
