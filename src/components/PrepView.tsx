@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import BenchPair from "./BenchPair";
 import InfoTip from "./InfoTip";
-import { TipBadge } from "./PlayerRow";
+import { InjuryIcon, TipBadge } from "./PlayerRow";
 import { Pitch, PitchPair } from "./Pitch";
 import TeamViewToggle from "./TeamViewToggle";
 import ScoreRangeChart from "./ScoreRangeChart";
@@ -29,13 +29,13 @@ function flag(p: PlayerProj) {
   if (p.availability < 1) return `${Math.round(p.availability * 100)}% chance of playing${p.news ? ` · ${p.news}` : ""}`;
   return null;
 }
-/** Doubt over playing as a short "✕ 50%" badge; FPL's news on hover or tap. */
+/** Doubt over playing as a short "+ 50%" (medical cross) badge; FPL's news on hover or tap. */
 function Avail({ p }: { p: PlayerProj }) {
   if (p.availability >= 1) return null;
   const pct = Math.round(p.availability * 100);
   return (
-    <TipBadge text={`✕ ${pct}%`} kind={pct >= 75 ? "doubt" : "out"} label={`${pct}% chance of playing`}>
-      {pct}% chance of playing{p.news ? `. ${p.news}` : ""}
+    <TipBadge text={<><InjuryIcon /> {pct}%</>} kind={pct >= 75 ? "doubt" : "out"} label={`${pct}% chance of playing`}>
+      {p.news || `${pct}% chance of playing`}
     </TipBadge>
   );
 }
@@ -381,6 +381,7 @@ export default function PrepView({
                   captain: r.isCaptain,
                   vice: r.isVice && !r.isCaptain,
                   shared: sharedIds.has(r.player.id),
+                  avail: r.player.availability < 1 ? { pct: Math.round(r.player.availability * 100), news: r.player.news } : undefined,
                   title: `${r.player.name} · ${fixtureText(r.player)}${flag(r.player) ? ` · ${flag(r.player)}` : ""}`,
                 }))}
               />

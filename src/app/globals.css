@@ -640,7 +640,7 @@ body[data-nav-pending] > main.grid { display: none !important; }
 .pitch {
   --grass: color-mix(in srgb, #16a34a 9%, var(--panel-2));
   --mark: color-mix(in srgb, #16a34a 26%, transparent);
-  position: relative; overflow: hidden; border-radius: 12px; padding: 8px 6px 12px;
+  position: relative; border-radius: 12px; padding: 8px 6px 12px;
   background:
     repeating-linear-gradient(180deg, transparent 0 44px, color-mix(in srgb, #16a34a 4%, transparent) 44px 88px),
     var(--grass);
@@ -662,7 +662,7 @@ body[data-nav-pending] > main.grid { display: none !important; }
 }
 .pc-pts.pending { background: var(--panel); color: var(--muted); box-shadow: inset 0 0 0 1.5px var(--side); font-size: 12px; }
 .pc-nm { margin-top: 4px; font-size: 12px; font-weight: 600; color: var(--ink); max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.pc-tm { font-size: 10px; color: var(--muted); letter-spacing: 0.03em; }
+.pc-tm { font-size: 10px; line-height: 15px; height: 15px; color: var(--muted); letter-spacing: 0.03em; }
 .pc-c {
   position: absolute; top: -6px; right: calc(50% - 30px); width: 16px; height: 16px; border-radius: 50%;
   font: 700 10px/16px var(--font-body), sans-serif; background: var(--ink); color: var(--panel); box-shadow: 0 0 0 2px var(--grass);
@@ -673,3 +673,13 @@ body[data-nav-pending] > main.grid { display: none !important; }
 .pc.shared .pc-nm { color: var(--muted); }
 .bench-pair { border-top: 0; padding: 0; }
 .bench-pair[open] summary { margin-bottom: 12px; }
+.inj-icon { flex: none; vertical-align: -0.5px; }
+.badge .inj-icon { margin-right: 1px; }
+/* Injury doubt takes the team's line on the pitch, so the chip keeps its size. */
+.pc-inj { display: flex; height: 15px; }
+.pc-inj .itip { margin-left: 0; }
+.pc-inj-btn {
+  display: inline-flex; align-items: center; gap: 2px; padding: 0 4px; height: 14px; margin-top: 1px; border: 0; border-radius: 7px; cursor: pointer;
+  font: 700 9px/14px var(--font-body), sans-serif; background: #dc2626; color: #fff; /* same in both themes, for contrast */
+}
+.pc-inj.doubt .pc-inj-btn { background: #f59e0b; color: #1c1917; }

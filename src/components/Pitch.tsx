@@ -1,3 +1,6 @@
+import InfoTip from "./InfoTip";
+import { InjuryIcon } from "./PlayerRow";
+
 export interface PitchPlayer {
   id: number;
   name: string;
@@ -12,6 +15,8 @@ export interface PitchPlayer {
   /** Both teams have this player: drawn gray, since they cancel out. */
   shared?: boolean;
   title?: string;
+  /** Doubt over playing: chance in percent and FPL's news. */
+  avail?: { pct: number; news?: string | null };
 }
 
 /** One team's counting players laid out by position, goalkeeper at the top. */
@@ -28,8 +33,17 @@ export function Pitch({ label, side, players }: { label: string; side: "me" | "t
               <div key={p.id} className={`pc${p.shared ? " shared" : ""}`} title={p.title}>
                 <span className={`pc-pts num${p.pending ? " pending" : ""}`}>{p.pts}</span>
                 <span className="pc-nm">{p.name}</span>
-                <span className="pc-tm">{p.teamShort}</span>
+                {p.avail ? (
+                  <span className={`pc-inj${p.avail.pct >= 75 ? " doubt" : ""}`}>
+                    <InfoTip trigger={<><InjuryIcon size={8} />{p.avail.pct}%</>} triggerClass="pc-inj-btn" label={`${p.avail.pct}% chance of playing`} align="left">
+                      {p.avail.news || `${p.avail.pct}% chance of playing`}
+                    </InfoTip>
+                  </span>
+                ) : (
+                  <span className="pc-tm">{p.teamShort}</span>
+                )}
                 {(p.captain || p.vice) && <span className={`pc-c${p.captain ? "" : " vc"}`}>{p.captain ? "C" : "V"}</span>}
+
               </div>
             ))}
           </div>

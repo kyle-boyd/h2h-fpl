@@ -2,8 +2,17 @@ import { positionShort, type ScoredPick } from "@/lib/fpl/score";
 import InfoTip from "./InfoTip";
 import { WhatIfDrawer, WhatIfToggle } from "./WhatIf";
 
+/** Medical cross for injury and availability doubts. */
+export function InjuryIcon({ size = 9 }: { size?: number }) {
+  return (
+    <svg className="inj-icon" width={size} height={size} viewBox="0 0 10 10" aria-hidden="true">
+      <path d="M3.6 0h2.8v3.6H10v2.8H6.4V10H3.6V6.4H0V3.6h3.6z" fill="currentColor" />
+    </svg>
+  );
+}
+
 /** A short badge whose full meaning shows on hover or tap, so rows never grow. */
-export function TipBadge({ text, kind = "", label, children }: { text: string; kind?: string; label: string; children: React.ReactNode }) {
+export function TipBadge({ text, kind = "", label, children }: { text: React.ReactNode; kind?: string; label: string; children: React.ReactNode }) {
   return <InfoTip trigger={text} triggerClass={`badge ${kind}`} label={label}>{children}</InfoTip>;
 }
 
