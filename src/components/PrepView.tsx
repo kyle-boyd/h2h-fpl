@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import BenchPair from "./BenchPair";
 import InfoTip from "./InfoTip";
 import { Pitch, PitchPair } from "./Pitch";
 import TeamViewToggle from "./TeamViewToggle";
@@ -375,18 +376,23 @@ export default function PrepView({
             ))}
           </PitchPair>
           <div style={{ marginTop: 12 }}>
-            {([["me", me], ["them", themBase]] as const).map(([w, t]) => {
-              const bench = t.rows.filter((r) => !r.counts);
+            {(() => {
+              const bench = (t: typeof me) => t.rows.filter((r) => !r.counts);
+              const proj = (t: typeof me) => bench(t).reduce((n, r) => n + r.player.proj, 0).toFixed(1);
+              const side = (w: "me" | "them", t: typeof me) => ({
+                side: w,
+                title: `${v.Poss(w)} bench`,
+                total: `${proj(t)} proj`,
+                rows: bench(t).map((r) => <Row key={r.player.id} r={r} side="bench" />),
+              });
               return (
-                <details key={w} className="bench-line">
-                  <summary>
-                    <strong>{v.Poss(w)} bench</strong>{" "}
-                    <span className="muted small">{bench.map((r) => r.player.name).join(", ")}</span>
-                  </summary>
-                  {bench.map((r) => <Row key={r.player.id} r={r} side="bench" />)}
-                </details>
+                <BenchPair
+                  summary={<><strong>Benches</strong> <span className="muted small">{v.tag("me")} {proj(me)} v {v.tag("them")} {proj(themBase)} projected</span></>}
+                  me={side("me", me)}
+                  them={side("them", themBase)}
+                />
               );
-            })}
+            })()}
           </div>
         </section>
       </div>

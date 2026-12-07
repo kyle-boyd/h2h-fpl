@@ -662,3 +662,5 @@ body[data-nav-pending] > main.grid { display: none !important; }
 .pc.shared .pc-pts { background: var(--faint); }
 .pc.shared .pc-pts.pending { background: var(--panel); box-shadow: inset 0 0 0 1.5px var(--faint); }
 .pc.shared .pc-nm { color: var(--muted); }
+.bench-pair { border-top: 0; padding: 0; }
+.bench-pair[open] summary { margin-bottom: 12px; }

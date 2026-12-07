@@ -3,6 +3,7 @@ import { positionShort, type ScoredPick, type ScoredTeam } from "@/lib/fpl/score
 import { formatChance } from "@/lib/fpl/sim";
 import { summaryLine } from "@/lib/review";
 import { voice } from "@/lib/voice";
+import BenchPair from "./BenchPair";
 import LocalTime from "./LocalTime";
 import { Pitch, PitchPair, type PitchPlayer } from "./Pitch";
 import TeamViewToggle from "./TeamViewToggle";
@@ -110,11 +111,11 @@ export default function MatchupPanel({ view, finished }: { view: MatchupView; fi
 
       {finished ? (
         <section className="panel" aria-label="Benches">
-          <h2>Bench <span>{me.chip === "bboost" || them.chip === "bboost" ? "Bench Boost: all 15 count" : ""}</span></h2>
-          <div>
-            <BenchLine label={`${v.Poss("me")} bench`} t={me} />
-            <BenchLine label={`${v.Poss("them")} bench`} t={them} />
-          </div>
+          <BenchPair
+            summary={<><strong>Benches</strong> <span className="muted small">{me.chip === "bboost" || them.chip === "bboost" ? "Bench Boost: all 15 count" : `${v.tag("me")} ${me.benchPoints} v ${v.tag("them")} ${them.benchPoints} pts left`}</span></>}
+            me={benchSide("me", `${v.Poss("me")} bench`, me)}
+            them={benchSide("them", `${v.Poss("them")} bench`, them)}
+          />
         </section>
       ) : (
       <section className="panel" aria-label="Benches">
@@ -136,18 +137,13 @@ export default function MatchupPanel({ view, finished }: { view: MatchupView; fi
 }
 
 /** Finished week: one line per bench (who scored), tap for the full list. */
-function BenchLine({ label, t }: { label: string; t: ScoredTeam }) {
-  const bench = t.picks.filter((p) => !p.counts);
-  const scorers = bench.filter((p) => p.points > 0).sort((a, b) => b.points - a.points);
-  return (
-    <details className="bench-line">
-      <summary>
-        <strong>{label}</strong> <span className="num">{t.benchPoints} pts</span>
-        <span className="muted small">{scorers.length ? ` · ${scorers.map((p) => `${p.name} ${p.points}`).join(", ")}` : " · nobody scored"}</span>
-      </summary>
-      {bench.map((p) => <PlayerRow key={p.playerId} p={p} side="bench" />)}
-    </details>
-  );
+function benchSide(side: "me" | "them", title: string, t: ScoredTeam) {
+  return {
+    side,
+    title,
+    total: `${t.benchPoints} pts`,
+    rows: t.picks.filter((p) => !p.counts).map((p) => <PlayerRow key={p.playerId} p={p} side="bench" />),
+  };
 }
 
 /** Mirrored chart: players only you have on the left, only they have on the right, lined up by position. */
