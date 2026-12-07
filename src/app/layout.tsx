@@ -19,8 +19,8 @@ export const viewport: Viewport = {
   ],
 };
 
-// Apply a saved theme before first paint, so dark mode never flashes light.
-const THEME_SCRIPT = `try{var t=localStorage.getItem("fpl-h2h:theme");if(t==="light"||t==="dark")document.documentElement.dataset.theme=t}catch(e){}`;
+// Apply the saved theme and team view before first paint, so neither flashes.
+const THEME_SCRIPT = `try{var t=localStorage.getItem("fpl-h2h:theme");if(t==="light"||t==="dark")document.documentElement.dataset.theme=t;if(localStorage.getItem("fpl-h2h:teamView")==="pitch")document.documentElement.dataset.teamView="pitch"}catch(e){}`;
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return (

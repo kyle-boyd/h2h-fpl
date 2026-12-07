@@ -1,0 +1,45 @@
+export interface PitchPlayer {
+  id: number;
+  name: string;
+  teamShort: string;
+  position: 1 | 2 | 3 | 4;
+  /** What the points pill shows: points, a projection, or the opponent before kickoff. */
+  pts: string;
+  /** Not played yet: the pill is drawn hollow. */
+  pending?: boolean;
+  captain?: boolean;
+  vice?: boolean;
+  /** Both teams have this player: drawn gray, since they cancel out. */
+  shared?: boolean;
+  title?: string;
+}
+
+/** One team's counting players laid out by position, goalkeeper at the top. */
+export function Pitch({ label, side, players }: { label: string; side: "me" | "them"; players: PitchPlayer[] }) {
+  return (
+    <div className={`pitch ${side}`} role="group" aria-label={`${label}, by position`}>
+      <div className="pitch-head">{label}</div>
+      {([1, 2, 3, 4] as const).map((pos) => {
+        const row = players.filter((p) => p.position === pos);
+        if (!row.length) return null;
+        return (
+          <div key={pos} className="pitch-row">
+            {row.map((p) => (
+              <div key={p.id} className={`pc${p.shared ? " shared" : ""}`} title={p.title}>
+                <span className={`pc-pts num${p.pending ? " pending" : ""}`}>{p.pts}</span>
+                <span className="pc-nm">{p.name}</span>
+                <span className="pc-tm">{p.teamShort}</span>
+                {(p.captain || p.vice) && <span className={`pc-c${p.captain ? "" : " vc"}`}>{p.captain ? "C" : "V"}</span>}
+              </div>
+            ))}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+/** Both teams' pitches: side by side when there is room, stacked when there is not. */
+export function PitchPair({ children }: { children: React.ReactNode }) {
+  return <div className="tv-pitch pitch-pair">{children}</div>;
+}

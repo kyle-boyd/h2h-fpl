@@ -4,6 +4,8 @@ import { formatChance } from "@/lib/fpl/sim";
 import { summaryLine } from "@/lib/review";
 import { voice } from "@/lib/voice";
 import LocalTime from "./LocalTime";
+import { Pitch, PitchPair, type PitchPlayer } from "./Pitch";
+import TeamViewToggle from "./TeamViewToggle";
 import PlayerRow, { Badges, LABELS, fixtureText } from "./PlayerRow";
 import StillToPlay from "./StillToPlay";
 import VersusHero from "./VersusHero";
@@ -161,6 +163,7 @@ function Differentials({ view }: { view: MatchupView }) {
   const diff = me.netPoints - them.netPoints;
   const max = Math.max(1, ...[...g.onlyMine, ...g.onlyTheirs].map((p) => p.contribution));
   const v = voice(view.voice);
+  const sharedIds = new Set(g.shared.map((s) => s.mine.playerId));
 
   const rows: React.ReactNode[] = [];
   for (const pos of POSITIONS) {
@@ -185,7 +188,7 @@ function Differentials({ view }: { view: MatchupView }) {
 
   return (
     <section className="panel" aria-label="Differentials">
-      <h2>Differentials decide the week <span>Shared players cancel out</span></h2>
+      <h2><span>Differentials decide the week</span><TeamViewToggle /></h2>
       <p className="gap-eq num" aria-label="How the gap adds up">
         <span><b className="me">{onlyMine}</b> only {v.own("me")}</span>
         <span>−</span>
@@ -195,10 +198,11 @@ function Differentials({ view }: { view: MatchupView }) {
         <span>=</span>
         <span><b className={diff > 0 ? "me" : diff < 0 ? "them" : ""}>{signed(diff)}</b> gap</span>
       </p>
+      <div className="tv-list">
       {rows.length ? rows : <p className="muted small">No differentials: both teams are identical.</p>}
 
       {g.shared.length > 0 && (
-        <div className="shared-lane">
+        <div className="shared-lane" title="Shared players cancel out">
           <span>Shared:</span>
           {g.shared.map(({ mine, theirs, net }) => (
             <span key={mine.playerId} className={`shared-chip${net !== 0 ? " swing" : ""}`} title={net !== 0 ? "Different multiplier, so this player moves the gap" : "Same player both sides: cancels out"}>
@@ -216,8 +220,32 @@ function Differentials({ view }: { view: MatchupView }) {
           <WhatIfDrawer playerId={mine.playerId} row={`shared:${mine.playerId}`} />
         </div>
       ))}
+      </div>
+      <PitchPair>
+        <Pitch side="me" label={v.tag("me")} players={pitchPlayers(me.picks, sharedIds)} />
+        <Pitch side="them" label={v.tag("them")} players={pitchPlayers(them.picks, sharedIds)} />
+      </PitchPair>
     </section>
   );
+}
+
+// Counting players for the pitch: points once their game has started, the opponent before kickoff.
+function pitchPlayers(picks: ScoredPick[], sharedIds: Set<number>): PitchPlayer[] {
+  return picks.filter((p) => p.counts).map((p) => {
+    const pending = p.state === "notStarted";
+    const fx = p.fixtures.map((f) => `${f.opponentShort} (${f.home ? "H" : "A"})`).join(", ");
+    return {
+      id: p.playerId,
+      name: p.name,
+      teamShort: p.teamShort,
+      position: p.position,
+      pts: pending ? (p.fixtures[0]?.opponentShort ?? "–") : String(p.contribution),
+      pending,
+      captain: p.isCaptain,
+      shared: sharedIds.has(p.playerId),
+      title: `${p.name} · ${fx || "No game"}${pending ? " · not played yet" : ` · ${p.contribution} pts${p.multiplier > 1 ? ` (${p.points} × ${p.multiplier})` : ""}`}`,
+    };
+  });
 }
 
 function Cell({ p, side, max }: { p: ScoredPick | undefined; side: "me" | "them"; max: number }) {
