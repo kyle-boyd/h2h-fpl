@@ -1,5 +1,20 @@
 import { positionShort, type ScoredPick } from "@/lib/fpl/score";
+import InfoTip from "./InfoTip";
 import { WhatIfDrawer, WhatIfToggle } from "./WhatIf";
+
+/** Medical cross for injury and availability doubts. */
+export function InjuryIcon({ size = 9 }: { size?: number }) {
+  return (
+    <svg className="inj-icon" width={size} height={size} viewBox="0 0 10 10" aria-hidden="true">
+      <path d="M3.6 0h2.8v3.6H10v2.8H6.4V10H3.6V6.4H0V3.6h3.6z" fill="currentColor" />
+    </svg>
+  );
+}
+
+/** A short badge whose full meaning shows on hover or tap, so rows never grow. */
+export function TipBadge({ text, kind = "", label, children }: { text: React.ReactNode; kind?: string; label: string; children: React.ReactNode }) {
+  return <InfoTip trigger={text} triggerClass={`badge ${kind}`} label={label}>{children}</InfoTip>;
+}
 
 export const LABELS: Record<string, string> = {
   minutes: "Minutes played",
@@ -33,17 +48,21 @@ export function Badges({ p, showCaptaincy = true }: { p: ScoredPick; showCaptain
   return (
     <>
       {showCaptaincy && p.isCaptain && <span className="badge" title="Captain">C ×{p.multiplier}</span>}
-      {showCaptaincy && p.pickedCaptain && !p.isCaptain && <span className="badge vc" title="Picked captain, did not play">C (no)</span>}
+      {showCaptaincy && p.pickedCaptain && !p.isCaptain && (
+        <TipBadge text="C ✕" kind="vc" label="Captain did not play">Picked as captain but did not play, so the armband passed to the vice.</TipBadge>
+      )}
       {showCaptaincy && p.pickedVice && !p.isCaptain && <span className="badge vc" title="Vice captain">V</span>}
-      {p.role === "subIn" && <span className="badge in" title="Came on as an automatic sub">Sub on</span>}
-      {p.role === "subOut" && <span className="badge out" title="Did not play, so a bench player came on in his place (automatic sub)">Didn&apos;t play · replaced</span>}
+      {p.role === "subIn" && <TipBadge text="On" kind="in" label="Came on as a sub">Came on as an automatic sub.</TipBadge>}
+      {p.role === "subOut" && (
+        <TipBadge text="Out" kind="out" label="Replaced">Did not play, so a bench player came on in their place (automatic sub).</TipBadge>
+      )}
       {p.subPending && (
-        <span className="badge pending" title="Did not play. A bench player whose game is not over yet may come on.">Sub waiting</span>
+        <TipBadge text="Sub?" kind="pending" label="Sub waiting">Did not play. A bench player whose game is not over yet may come on.</TipBadge>
       )}
       {p.provisionalBonus > 0 && (
-        <span className="badge prov" title="Bonus from current BPS. FPL confirms it about an hour after full time.">
-          +{p.provisionalBonus} bonus (provisional)
-        </span>
+        <TipBadge text={`+${p.provisionalBonus} B`} kind="prov" label="Provisional bonus">
+          {p.provisionalBonus} bonus from current BPS, included in the points. FPL confirms it about an hour after full time.
+        </TipBadge>
       )}
     </>
   );
@@ -56,7 +75,7 @@ export default function PlayerRow({ p, side }: { p: ScoredPick; side: "me" | "th
       <span className="pos">{positionShort(p.position)}</span>
       <div style={{ minWidth: 0 }}>
         <div className="nm">
-          {p.name} <span className="muted small">{p.teamShort}</span>
+          <span className="nm-t">{p.name} <span className="muted small">{p.teamShort}</span></span>
           <Badges p={p} />
           <WhatIfToggle playerId={p.playerId} name={p.name} row={`${side}:${p.playerId}`} />
         </div>

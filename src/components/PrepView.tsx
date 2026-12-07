@@ -1,7 +1,11 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import BenchPair from "./BenchPair";
 import InfoTip from "./InfoTip";
+import { InjuryIcon, TipBadge } from "./PlayerRow";
+import { Pitch, PitchPair } from "./Pitch";
+import TeamViewToggle from "./TeamViewToggle";
 import ScoreRangeChart from "./ScoreRangeChart";
 import VersusHero from "./VersusHero";
 import { projectTeam, simTeamFromProj, type PlayerProj, type ProjRow, type ProjTeam } from "@/lib/fpl/project";
@@ -25,6 +29,16 @@ function flag(p: PlayerProj) {
   if (p.availability < 1) return `${Math.round(p.availability * 100)}% chance of playing${p.news ? ` · ${p.news}` : ""}`;
   return null;
 }
+/** Doubt over playing as a short "+ 50%" (medical cross) badge; FPL's news on hover or tap. */
+function Avail({ p }: { p: PlayerProj }) {
+  if (p.availability >= 1) return null;
+  const pct = Math.round(p.availability * 100);
+  return (
+    <TipBadge text={<><InjuryIcon /> {pct}%</>} kind={pct >= 75 ? "doubt" : "out"} label={`${pct}% chance of playing`}>
+      {p.news || `${pct}% chance of playing`}
+    </TipBadge>
+  );
+}
 
 interface Plan {
   captainId: number | null;
@@ -33,23 +47,23 @@ interface Plan {
 }
 const EMPTY: Plan = { captainId: null, out: null, in: null };
 
-function Row({ r, side }: { r: ProjRow; side: "me" | "them" | "bench" }) {
+function Row({ r, side }: { r: ProjRow; side: "me" | "them" | "bench" | "shared" }) {
   const f = flag(r.player);
   return (
     <div className={`prow ${side}`}>
       <span className="pos">{POS[r.player.position]}</span>
       <div style={{ minWidth: 0 }}>
         <div className="nm">
-          {r.player.name} <span className="muted small">{r.player.teamShort}</span>
-          {r.isCaptain && <span className="badge">C ×{r.multiplier}</span>}
-          {r.isVice && !r.isCaptain && <span className="badge vc">V</span>}
-          {r.transferredIn && <span className="badge in">New</span>}
-          {r.role === "subIn" && <span className="badge in">Likely sub on</span>}
-          {r.role === "subOut" && <span className="badge out">Likely out</span>}
+          <span className="nm-t">{r.player.name} <span className="muted small">{r.player.teamShort}</span></span>
+          {r.isCaptain && <span className="badge" title="Captain">C ×{r.multiplier}</span>}
+          {r.isVice && !r.isCaptain && <span className="badge vc" title="Vice captain">V</span>}
+          {r.transferredIn && <TipBadge text="New" kind="in" label="Planned transfer">Coming in with the transfer in your plan.</TipBadge>}
+          {r.role === "subIn" && <TipBadge text="On" kind="in" label="Likely sub on">Likely to come off the bench, as a starter is not expected to play.</TipBadge>}
+          {r.role === "subOut" && <TipBadge text="Out" kind="out" label="Likely out">Not expected to play, so a bench player likely comes on.</TipBadge>}
+          <Avail p={r.player} />
         </div>
-        <div className="sub">
+        <div className="sub" title={`${fixtureText(r.player)} · form ${r.player.form.toFixed(1)}${f ? ` · ${f}` : ""}`}>
           {fixtureText(r.player)} · form {r.player.form.toFixed(1)}
-          {f && <span className="warn"> · {f}</span>}
         </div>
       </div>
       <span className="sub num">{r.multiplier > 1 ? `${r.player.proj} × ${r.multiplier}` : ""}</span>
@@ -146,6 +160,7 @@ export default function PrepView({
   const themBase = projectTeam(prep.them.base, players, prep.minPlay);
   const planEffect = me.total - baseline.total;
   const g = groups(me, them);
+  const sharedIds = new Set(g.shared.map((s) => s.mine.player.id));
 
   const squadIds = new Set(me.rows.map((r) => r.player.id));
   const outPlayer = plan.out ? players.get(plan.out) : undefined;
@@ -326,59 +341,70 @@ export default function PrepView({
         )}
 
         <section className="panel" aria-label="Likely teams">
-          <h2>Likely teams, projected</h2>
-          <div className="groups">
-            <div>
-              <div className="group-head">
-                <h3 style={{ color: "var(--me)" }}>Only {v.own("me")}</h3>
-                <span className="sum num" style={{ color: "var(--me)" }}>
-                  {g.onlyMine.reduce((s, r) => s + r.contribution, 0).toFixed(1)}
-                </span>
-              </div>
-              {g.onlyMine.map((r) => <Row key={r.player.id} r={r} side="me" />)}
-            </div>
-            <div>
-              <div className="group-head">
-                <h3 style={{ color: "var(--them)" }}>Only {v.own("them")}</h3>
-                <span className="sum num" style={{ color: "var(--them)" }}>
-                  {g.onlyTheirs.reduce((s, r) => s + r.contribution, 0).toFixed(1)}
-                </span>
-              </div>
-              {g.onlyTheirs.map((r) => <Row key={r.player.id} r={r} side="them" />)}
-            </div>
+          <h2><span>Likely teams, projected</span><TeamViewToggle /></h2>
+          <div className="groups tv-list">
+            {([["me", g.onlyMine, (s: (typeof g.shared)[number]) => s.mine], ["them", g.onlyTheirs, (s: (typeof g.shared)[number]) => s.theirs]] as const).map(
+              ([w, only, pick]) => (
+                <div key={w}>
+                  <div className="group-head">
+                    <h3 style={{ color: `var(--${w})` }}>Only {v.own(w)}</h3>
+                    <span className="sum num" style={{ color: `var(--${w})` }}>
+                      {only.reduce((s, r) => s + r.contribution, 0).toFixed(1)}
+                    </span>
+                  </div>
+                  {only.map((r) => <Row key={r.player.id} r={r} side={w} />)}
+                  {g.shared.length > 0 && (
+                    <>
+                      <div className="group-head shared-head">
+                        <h3>Shared ({g.shared.length})</h3>
+                        <span className="small muted">Cancel out unless the captain differs</span>
+                      </div>
+                      {g.shared.map((s) => <Row key={s.mine.player.id} r={pick(s)} side="shared" />)}
+                    </>
+                  )}
+                </div>
+              ),
+            )}
           </div>
-          <div className="group-head">
-            <h3>Shared ({g.shared.length})</h3>
-            <span className="small muted">Cancel out unless the captain differs</span>
-          </div>
-          {g.shared.map(({ mine, theirs, net }) => (
-            <div
-              key={mine.player.id}
-              className={`shared-row${Math.abs(net) > 0.05 ? " swing" : ""}`}
-              title={`Projected ${mine.contribution.toFixed(1)} for ${v.obj("me")}, ${theirs.contribution.toFixed(1)} for ${v.obj("them")}`}
-            >
-              <span className="small">{POS[mine.player.position]}</span>
-              <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-                {mine.player.name} <span className="small muted">{mine.player.teamShort}</span>
-                {mine.isCaptain && <span className="badge">{v.shortTag("me")} C</span>}
-                {theirs.isCaptain && <span className="badge">{v.spectator ? v.shortTag("them") : "Their"} C</span>}
-              </span>
-              <span className={`c num ${net > 0 ? "net-pos" : net < 0 ? "net-neg" : ""}`}>{Math.abs(net) > 0.05 ? signed(net) : ""}</span>
-            </div>
-          ))}
+          <PitchPair>
+            {([["me", me], ["them", themBase]] as const).map(([w, t]) => (
+              <Pitch
+                key={w}
+                side={w}
+                label={v.tag(w)}
+                players={t.rows.filter((r) => r.counts).map((r) => ({
+                  id: r.player.id,
+                  name: r.player.name,
+                  teamShort: r.player.teamShort,
+                  position: r.player.position,
+                  pts: r.contribution.toFixed(1),
+                  captain: r.isCaptain,
+                  vice: r.isVice && !r.isCaptain,
+                  shared: sharedIds.has(r.player.id),
+                  avail: r.player.availability < 1 ? { pct: Math.round(r.player.availability * 100), news: r.player.news } : undefined,
+                  title: `${r.player.name} · ${fixtureText(r.player)}${flag(r.player) ? ` · ${flag(r.player)}` : ""}`,
+                }))}
+              />
+            ))}
+          </PitchPair>
           <div style={{ marginTop: 12 }}>
-            {([["me", me], ["them", themBase]] as const).map(([w, t]) => {
-              const bench = t.rows.filter((r) => !r.counts);
+            {(() => {
+              const bench = (t: typeof me) => t.rows.filter((r) => !r.counts);
+              const proj = (t: typeof me) => bench(t).reduce((n, r) => n + r.player.proj, 0).toFixed(1);
+              const side = (w: "me" | "them", t: typeof me) => ({
+                side: w,
+                title: `${v.Poss(w)} bench`,
+                total: `${proj(t)} proj`,
+                rows: bench(t).map((r) => <Row key={r.player.id} r={r} side="bench" />),
+              });
               return (
-                <details key={w} className="bench-line">
-                  <summary>
-                    <strong>{v.Poss(w)} bench</strong>{" "}
-                    <span className="muted small">{bench.map((r) => r.player.name).join(", ")}</span>
-                  </summary>
-                  {bench.map((r) => <Row key={r.player.id} r={r} side="bench" />)}
-                </details>
+                <BenchPair
+                  summary={<><strong>Benches</strong> <span className="muted small">{v.tag("me")} {proj(me)} v {v.tag("them")} {proj(themBase)} projected</span></>}
+                  me={side("me", me)}
+                  them={side("them", themBase)}
+                />
               );
-            })}
+            })()}
           </div>
         </section>
       </div>

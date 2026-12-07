@@ -6,7 +6,20 @@ import { useEffect, useId, useRef, useState, type CSSProperties, type ReactNode 
  * A small "i" that shows extra detail: on hover with a mouse, on tap on a phone. For explanations and secondary
  * numbers that help but are not needed to read the page.
  */
-export default function InfoTip({ children, label = "More detail", align = "right" }: { children: ReactNode; label?: string; align?: "left" | "right" }) {
+export default function InfoTip({
+  children,
+  label = "More detail",
+  align = "right",
+  trigger,
+  triggerClass,
+}: {
+  children: ReactNode;
+  label?: string;
+  align?: "left" | "right";
+  /** Show this (e.g. a short badge) instead of the "i". */
+  trigger?: ReactNode;
+  triggerClass?: string;
+}) {
   const [open, setOpen] = useState(false);
   // When opened by tap or click, place it in screen coordinates, kept inside the screen (hover uses plain CSS).
   const [pos, setPos] = useState<CSSProperties | undefined>(undefined);
@@ -30,7 +43,10 @@ export default function InfoTip({ children, label = "More detail", align = "righ
     };
   }, [open]);
 
-  const toggle = () => {
+  const toggle = (e: React.MouseEvent) => {
+    // Inside a <summary>, a tap on the tip must not also open or close the row.
+    e.preventDefault();
+    e.stopPropagation();
     if (open) { setOpen(false); return; }
     const r = ref.current?.getBoundingClientRect();
     if (r) {
@@ -42,9 +58,9 @@ export default function InfoTip({ children, label = "More detail", align = "righ
   };
 
   return (
-    <span ref={ref} className={`itip${open ? " open" : ""}`}>
-      <button type="button" className="itip-btn" aria-label={label} aria-expanded={open} aria-describedby={id} onClick={toggle}>
-        i
+    <span ref={ref} className={`itip${trigger ? " itip-badge" : ""}${open ? " open" : ""}`}>
+      <button type="button" className={triggerClass ?? "itip-btn"} aria-label={label} aria-expanded={open} aria-describedby={id} onClick={toggle}>
+        {trigger ?? "i"}
       </button>
       <span id={id} role="tooltip" className={`itip-pop ${align}`} style={open ? pos : undefined}>{children}</span>
     </span>
