@@ -1,5 +1,5 @@
 import type { MatchupView } from "@/lib/matchup";
-import { positionShort, type ScoredPick } from "@/lib/fpl/score";
+import { positionShort, type ScoredPick, type ScoredTeam } from "@/lib/fpl/score";
 import { formatChance } from "@/lib/fpl/sim";
 import { summaryLine } from "@/lib/review";
 import { voice } from "@/lib/voice";
@@ -52,11 +52,32 @@ export default function MatchupPanel({ view, finished }: { view: MatchupView; fi
       ? summaryLine(me, them, g, view.review.kickoff?.winChance ?? null, v)
       : null;
 
+  // Captain on one line under the manager; FPL's own total as a check on the score's hover.
+  const capLine = (t: typeof me) => {
+    const c = t.picks.find((p) => p.isCaptain);
+    return c ? (
+      <span className="vs-cap" title={`${c.points} × ${c.multiplier}${c.provisionalBonus ? `, incl. ${c.provisionalBonus} provisional bonus` : ""}`}>
+        C {c.name} <b className="num">{c.contribution}</b>
+      </span>
+    ) : <span className="vs-cap">No captain points</span>;
+  };
+  const fplCheck = (t: typeof me) =>
+    !finished || !t.official ? undefined
+      : t.official.matches ? `Matches FPL's own total (${t.official.points} before hits)`
+      : `FPL says ${t.official.points}, we have ${t.grossPoints}`;
+  const side = (s: typeof m.me, t: typeof me) => ({
+    name: s.teamName,
+    sub: <>{finished ? s.managerName : <>{s.managerName} · {toPlayText(t)}</>}{capLine(t)}{finished && t.official && !t.official.matches && <span className="warn small">FPL says {t.official.points}, we have {t.grossPoints}</span>}</>,
+    chips: chips(t),
+    score: t.netPoints,
+    scoreNote: fplCheck(t),
+  });
+
   return (
     <>
       <VersusHero
-        me={{ name: m.me.teamName, sub: finished ? m.me.managerName : <>{m.me.managerName} · {toPlayText(me)}</>, chips: chips(me), score: me.netPoints }}
-        them={{ name: m.them.teamName, sub: finished ? m.them.managerName : <>{m.them.managerName} · {toPlayText(them)}</>, chips: chips(them), score: them.netPoints }}
+        me={side(m.me, me)}
+        them={side(m.them, them)}
         verdict={verdict}
         center={
           !finished && pf ? (
@@ -72,8 +93,8 @@ export default function MatchupPanel({ view, finished }: { view: MatchupView; fi
           ) : null
         }
         axis={{
-          left: !finished && pf ? <>Projected <b>{pf.me.mean}</b> ({pf.me.p10}–{pf.me.p90})</> : finished && view.review?.kickoff ? <>Expected <b>{view.review.kickoff.me.mean}</b></> : null,
-          right: !finished && pf ? <>Projected <b>{pf.them.mean}</b> ({pf.them.p10}–{pf.them.p90})</> : finished && view.review?.kickoff ? <>Expected <b>{view.review.kickoff.them.mean}</b></> : null,
+          left: !finished && pf ? <span title={`Likely range ${pf.me.p10}–${pf.me.p90}`}>Projected <b>{pf.me.mean}</b></span> : finished && view.review?.kickoff ? <>Expected <b>{view.review.kickoff.me.mean}</b></> : null,
+          right: !finished && pf ? <span title={`Likely range ${pf.them.p10}–${pf.them.p90}`}>Projected <b>{pf.them.mean}</b></span> : finished && view.review?.kickoff ? <>Expected <b>{view.review.kickoff.them.mean}</b></> : null,
         }}
         summary={summary}
         tags={{ me: v.tag("me"), them: v.tag("them") }}
@@ -85,6 +106,15 @@ export default function MatchupPanel({ view, finished }: { view: MatchupView; fi
 
       <Differentials view={view} />
 
+      {finished ? (
+        <section className="panel" aria-label="Benches">
+          <h2>Bench <span>{me.chip === "bboost" || them.chip === "bboost" ? "Bench Boost: all 15 count" : ""}</span></h2>
+          <div>
+            <BenchLine label={`${v.Poss("me")} bench`} t={me} />
+            <BenchLine label={`${v.Poss("them")} bench`} t={them} />
+          </div>
+        </section>
+      ) : (
       <section className="panel" aria-label="Benches">
         <h2>Bench <span>{me.chip === "bboost" || them.chip === "bboost" ? "Bench Boost: all 15 count" : "Does not count unless autosubbed on"}</span></h2>
         <div className="groups">
@@ -98,7 +128,23 @@ export default function MatchupPanel({ view, finished }: { view: MatchupView; fi
           </div>
         </div>
       </section>
+      )}
     </>
+  );
+}
+
+/** Finished week: one line per bench (who scored), tap for the full list. */
+function BenchLine({ label, t }: { label: string; t: ScoredTeam }) {
+  const bench = t.picks.filter((p) => !p.counts);
+  const scorers = bench.filter((p) => p.points > 0).sort((a, b) => b.points - a.points);
+  return (
+    <details className="bench-line">
+      <summary>
+        <strong>{label}</strong> <span className="num">{t.benchPoints} pts</span>
+        <span className="muted small">{scorers.length ? ` · ${scorers.map((p) => `${p.name} ${p.points}`).join(", ")}` : " · nobody scored"}</span>
+      </summary>
+      {bench.map((p) => <PlayerRow key={p.playerId} p={p} side="bench" />)}
+    </details>
   );
 }
 
@@ -216,12 +262,3 @@ function toPlayText(t: { toPlay: number; playing: number }) {
   return `${left} still to play${t.playing ? ` (${t.playing} on now)` : ""}`;
 }
 
-export function CaptainLine({ p }: { p: ScoredPick | undefined }) {
-  if (!p) return <span className="muted">No captain points</span>;
-  return (
-    <span className="num">
-      {p.name} {p.points} × {p.multiplier} = <strong>{p.contribution}</strong>
-      {p.provisionalBonus > 0 && <small className="muted"> (incl. {p.provisionalBonus} provisional bonus)</small>}
-    </span>
-  );
-}

@@ -107,9 +107,5 @@ export function summaryLine(me: ScoredTeam, them: ScoredTeam, g: MatchupGroups, 
   const { line } = decider(me, them, g, v);
   const result = diff === 0 ? "Draw" : v.spectator ? v.Does(diff > 0 ? "me" : "them", "won", "won") : diff > 0 ? "You won" : "You lost";
   if (kickoffWin === null) return { kicker: result, text: line };
-  const pct = Math.round(kickoffWin * 100);
-  return {
-    kicker: `${luckWord(kickoffWin, diff, v)} · ${v.spectator ? `${pct}% for ${v.obj("me")} at the deadline` : `${pct}% to win at the deadline`}`,
-    text: line,
-  };
+  return { kicker: luckWord(kickoffWin, diff, v), text: line };
 }

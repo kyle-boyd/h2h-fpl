@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import type { MatchupView } from "@/lib/matchup";
 import { formatChance } from "@/lib/fpl/sim";
 import { voice as makeVoice, type VoiceData } from "@/lib/voice";
+import InfoTip from "./InfoTip";
 
 type Tl = NonNullable<MatchupView["timeline"]>;
 type Point = Tl["points"][number];
@@ -130,7 +131,15 @@ export default function WinTimeline({ timeline, finished, voice }: { timeline: T
   return (
     <section className="panel" aria-label="Win chance through the gameweek">
       <h2>
-        Win chance through the week{" "}
+        <span>
+          Win chance through the week
+          <InfoTip label="How this chart works" align="left">
+            {timeline.points.some((p) => p.events?.length)
+              ? "Recorded live: inside each shaded band, every point is a moment either team's points changed, as FPL showed it (checked every few minutes), with the match clock and score at the time."
+              : "FPL has no goal times, so the line moves once per match. Matches that kicked off together sit in a shaded band; each step there is that match's fair share of the swing, so levels inside a band are approximate."}{" "}
+            Hover or tap the line for details.
+          </InfoTip>
+        </span>
         <span>{!finished && timeline.slotsLeft ? `${timeline.slotsLeft} kickoff${timeline.slotsLeft === 1 ? "" : "s"} still to come` : timeline.points.some((p) => p.events?.length) ? "recorded live" : "after each match"}</span>
       </h2>
       <div className="wt" ref={ref} onMouseLeave={() => setHover(null)}>
@@ -230,16 +239,6 @@ export default function WinTimeline({ timeline, finished, voice }: { timeline: T
           </li>
         ))}
       </ol>
-      <p className="small muted" style={{ margin: "6px 0 0" }}>
-        {timeline.points.some((p) => p.events?.length) ? (
-          <>Recorded live: inside each shaded band, every point is a moment either team&apos;s points changed, as FPL showed
-          it (checked every few minutes), with the match clock and score at the time. </>
-        ) : (
-          <>FPL has no goal times, so the line moves once per match. Matches that kicked off together sit in a shaded band;
-          each step there is that match&apos;s fair share of the swing, so levels inside a band are approximate. </>
-        )}
-        Hover or tap for details.
-      </p>
     </section>
   );
 }

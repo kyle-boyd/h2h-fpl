@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import LocalTime, { LONG } from "./LocalTime";
+import InfoTip from "./InfoTip";
 import VersusHero from "./VersusHero";
 import { projectTeam, simTeamFromProj, type PlayerProj, type ProjRow, type ProjTeam } from "@/lib/fpl/project";
 import { formatChance, marginStats, simulateTeams, winChance } from "@/lib/fpl/sim";
@@ -82,7 +82,6 @@ export default function PrepView({
   themName,
   themManager,
   gw,
-  deadline,
 }: {
   prep: PrepData;
   storageKey: string;
@@ -92,7 +91,6 @@ export default function PrepView({
   themName: string;
   themManager: string;
   gw: number;
-  deadline: string;
 }) {
   const v = makeVoice(voice);
   const players = useMemo(() => new Map(prep.players.map((p) => [p.id, p])), [prep.players]);
@@ -164,22 +162,8 @@ export default function PrepView({
         .slice(0, 12)
     : [];
 
-  const weakSpots = them.rows
-    .filter((r) => r.counts || r.role === "subOut")
-    .map((r) => {
-      const p = r.player;
-      const reasons: string[] = [];
-      if (p.fixtures.length === 0) reasons.push("no game this week");
-      else if (p.availability === 0) reasons.push(p.news || "not expected to play");
-      else if (p.availability < 1) reasons.push(`${Math.round(p.availability * 100)}% chance of playing`);
-      if (p.fixtures.some((f) => f.difficulty >= 4)) reasons.push(`tough fixture (${p.fixtures.map((f) => f.opp).join(", ")})`);
-      if (p.fixtures.length > 0 && p.availability > 0 && p.proj < 2) reasons.push("low recent output");
-      return { r, reasons };
-    })
-    .filter((x) => x.reasons.length > 0);
 
   const xiOptions = me.rows.filter((r) => r.counts);
-  const viceName = me.rows.find((r) => r.isVice)?.player.name;
 
   return (
     <div className="prep-span">
@@ -213,11 +197,13 @@ export default function PrepView({
           tags={{ me: v.tag("me"), them: v.tag("them") }}
         />
         <p className="notice small" style={{ marginTop: 12 }}>
-          <strong>Likely, not locked.</strong> Both teams are last gameweek&apos;s picks; transfers and captain changes made
-          since are not public until the deadline. Projections come from each player&apos;s chance of starting, expected goals
-          and assists, their team&apos;s chance of a clean sheet against this opponent, and bonus and defensive rates, using GW{" "}
-          {prep.windowGws.length ? `${prep.windowGws[0]}–${prep.windowGws[prep.windowGws.length - 1]}` : "—"} (recent weeks count
-          more).
+          <strong>Likely, not locked:</strong> last gameweek&apos;s teams, until picks go public at the deadline.
+          <InfoTip label="How the projection works">
+            Transfers and captain changes made since last gameweek are not public until the deadline. Projections come
+            from each player&apos;s chance of starting, expected goals and assists, their team&apos;s chance of a clean sheet
+            against this opponent, and bonus and defensive rates, using GW{" "}
+            {prep.windowGws.length ? `${prep.windowGws[0]}–${prep.windowGws[prep.windowGws.length - 1]}` : "—"} (recent weeks count more).
+          </InfoTip>
           {prep.them.note && <> {prep.them.note}</>}
         </p>
 
@@ -303,14 +289,10 @@ export default function PrepView({
 
           <ul className="facts" style={{ marginTop: 12 }}>
             <li>
-              <span>Plan</span>
-              <span style={{ textAlign: "right" }}>
-                {outPlayer && inPlayer ? `${outPlayer.name} → ${inPlayer.name}` : "No transfer"}, captain{" "}
-                {players.get(me.captainId ?? 0)?.name ?? "—"}, vice {viceName ?? "—"}
+              <span>
+                Bank after
+                <InfoTip label="About the bank" align="left">Uses current prices; your real selling price may be lower. Your plan is saved in this browser only.</InfoTip>
               </span>
-            </li>
-            <li>
-              <span>Bank after</span>
               <span className={`num ${bankAfter !== null && bankAfter < 0 ? "warn" : ""}`}>
                 {bankAfter === null ? "unknown" : bankAfter < 0 ? `${money(-bankAfter)} over budget` : `≈ ${money(bankAfter)}`}
               </span>
@@ -327,16 +309,14 @@ export default function PrepView({
             </li>
           </ul>
           {me.notes.map((n) => <p key={n} className="small muted">{n}</p>)}
-          <p className="small muted">
-            Bank uses current prices; your real selling price may be lower. Saved in this browser only.{" "}
-            {plan !== EMPTY && (plan.captainId || plan.out) && (
+          {plan !== EMPTY && (plan.captainId || plan.out) && (
+            <p className="small muted">
               <button type="button" className="linklike" onClick={() => { setQuery(""); save(EMPTY); }}>Reset plan</button>
-            )}
-          </p>
+            </p>
+          )}
           <p className="deeplinks">
             <a href="https://fantasy.premierleague.com/transfers" target="_blank" rel="noreferrer">Make transfer on FPL ↗</a>
             <a href="https://fantasy.premierleague.com/my-team" target="_blank" rel="noreferrer">Set captain on FPL ↗</a>
-            <span className="small muted">Deadline <LocalTime iso={deadline} opts={LONG} fallback="…" /></span>
           </p>
         </section>
         )}
@@ -365,79 +345,41 @@ export default function PrepView({
           </div>
           <div className="group-head">
             <h3>Shared ({g.shared.length})</h3>
-            <span className="small muted">Cancel out unless the captain differs.</span>
+            <span className="small muted">Cancel out unless the captain differs</span>
           </div>
           {g.shared.map(({ mine, theirs, net }) => (
-            <div key={mine.player.id} className={`shared-row${Math.abs(net) > 0.05 ? " swing" : ""}`}>
+            <div
+              key={mine.player.id}
+              className={`shared-row${Math.abs(net) > 0.05 ? " swing" : ""}`}
+              title={`Projected ${mine.contribution.toFixed(1)} for ${v.obj("me")}, ${theirs.contribution.toFixed(1)} for ${v.obj("them")}`}
+            >
               <span className="small">{POS[mine.player.position]}</span>
               <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
                 {mine.player.name} <span className="small muted">{mine.player.teamShort}</span>
                 {mine.isCaptain && <span className="badge">{v.shortTag("me")} C</span>}
                 {theirs.isCaptain && <span className="badge">{v.spectator ? v.shortTag("them") : "Their"} C</span>}
               </span>
-              <span className="c num">{mine.contribution.toFixed(1)}</span>
-              <span className="c num">{theirs.contribution.toFixed(1)}</span>
-              <span className={`c num ${net > 0 ? "net-pos" : net < 0 ? "net-neg" : ""}`}>{signed(net)}</span>
+              <span className={`c num ${net > 0 ? "net-pos" : net < 0 ? "net-neg" : ""}`}>{Math.abs(net) > 0.05 ? signed(net) : ""}</span>
             </div>
           ))}
-          <div className="groups" style={{ marginTop: 12 }}>
-            <div>
-              <div className="group-head"><h3>{v.Poss("me")} bench</h3></div>
-              {me.rows.filter((r) => !r.counts).map((r) => <Row key={r.player.id} r={r} side="bench" />)}
-            </div>
-            <div>
-              <div className="group-head"><h3>{v.Poss("them")} bench</h3></div>
-              {themBase.rows.filter((r) => !r.counts).map((r) => <Row key={r.player.id} r={r} side="bench" />)}
-            </div>
+          <div style={{ marginTop: 12 }}>
+            {([["me", me], ["them", themBase]] as const).map(([w, t]) => {
+              const bench = t.rows.filter((r) => !r.counts);
+              return (
+                <details key={w} className="bench-line">
+                  <summary>
+                    <strong>{v.Poss(w)} bench</strong>{" "}
+                    <span className="muted small">{bench.map((r) => r.player.name).join(", ")}</span>
+                  </summary>
+                  {bench.map((r) => <Row key={r.player.id} r={r} side="bench" />)}
+                </details>
+              );
+            })}
           </div>
         </section>
       </div>
 
       <aside>
-        <section className="panel" aria-label="Differential finder">
-          <h2>Differential finder</h2>
-          <h3 style={{ color: "var(--me)" }}>{v.Poss("me")} edge</h3>
-          <ul className="facts">
-            {g.onlyMine.slice().sort((a, b) => b.contribution - a.contribution).map((r) => (
-              <li key={r.player.id}>
-                <span>
-                  <span style={{ color: "var(--ink)", fontWeight: 600 }}>{r.player.name}</span>{" "}
-                  <span className="small">{fixtureText(r.player)} · form {r.player.form.toFixed(1)}</span>
-                </span>
-                <span className="num net-pos">{r.contribution.toFixed(1)}</span>
-              </li>
-            ))}
-          </ul>
-          <h3 style={{ color: "var(--them)" }}>{v.Poss("them")} edge</h3>
-          <ul className="facts">
-            {g.onlyTheirs.slice().sort((a, b) => b.contribution - a.contribution).map((r) => (
-              <li key={r.player.id}>
-                <span>
-                  <span style={{ color: "var(--ink)", fontWeight: 600 }}>{r.player.name}</span>{" "}
-                  <span className="small">{fixtureText(r.player)} · form {r.player.form.toFixed(1)}</span>
-                </span>
-                <span className="num net-neg">{r.contribution.toFixed(1)}</span>
-              </li>
-            ))}
-          </ul>
-        </section>
-
-        <section className="panel" aria-label="Weak spots">
-          <h2>{v.Poss("them")} weak spots</h2>
-          {weakSpots.length === 0 ? (
-            <p className="muted small">Nothing obvious: no injuries, blanks or tough fixtures in {v.poss("them")} likely XI.</p>
-          ) : (
-            <ul className="facts">
-              {weakSpots.map(({ r, reasons }) => (
-                <li key={r.player.id}>
-                  <span><span style={{ color: "var(--ink)", fontWeight: 600 }}>{r.player.name}</span></span>
-                  <span className="small" style={{ textAlign: "right" }}>{reasons.join(" · ")}</span>
-                </li>
-              ))}
-            </ul>
-          )}
-        </section>
-
         <section className="panel" aria-label="League stakes">
           <h2>League stakes{v.spectator && <span>for {v.obj("me")}</span>}</h2>
           <ul className="facts">

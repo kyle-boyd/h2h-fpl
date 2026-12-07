@@ -2,6 +2,8 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import SavedEntryRedirect from "@/components/SavedEntryRedirect";
+import InfoTip from "@/components/InfoTip";
+import LinkRow from "@/components/LinkRow";
 import ThemeToggle from "@/components/ThemeToggle";
 import { loadSeason, type SeasonRow } from "@/lib/season";
 import { ViewError } from "@/lib/matchup";
@@ -62,7 +64,15 @@ export default async function SeasonPage({ params, searchParams }: { params: Par
         )}
 
         <section className="panel" aria-label="Every team, every gameweek">
-          <h2>Every team, every gameweek</h2>
+          <h2>
+            <span>
+              Every team, every gameweek
+              <InfoTip label="How to read this table" align="left">
+                Each cell: result and points scored; click one for that matchup. Sorted by FPL&apos;s current table.
+                Exp W: wins expected if each week&apos;s score had played every other team. Luck: real wins minus expected wins.
+              </InfoTip>
+            </span>
+          </h2>
           <div className="matrix-wrap">
             <table className="matrix">
               <thead>
@@ -109,10 +119,6 @@ export default async function SeasonPage({ params, searchParams }: { params: Par
               </tbody>
             </table>
           </div>
-          <p className="small muted">
-            Each cell: result and points scored. Click a cell for that matchup. Sorted by FPL&apos;s current table.
-            <strong> Luck</strong> compares real wins with how often your score would have beaten a random team in the league that week.
-          </p>
         </section>
       </main>
     </>
@@ -131,7 +137,7 @@ function MySeason({ me, gws, leagueId, n }: { me: SeasonRow; gws: number[]; leag
   const avgAgainst = played ? Math.round(me.pointsAgainst / played) : 0;
   return (
     <section className="panel" aria-label="Your season">
-      <h2>Your season · {me.name}</h2>
+      <h2><span>Your season · {me.name}<InfoTip label="About this table" align="left">Tap a week to open its review.</InfoTip></span></h2>
       <p className="season-summary">
         <strong className="num">{me.won}-{me.drawn}-{me.lost}</strong>, {ordinal(me.rank)} of {n}. Average{" "}
         <span className="num">{avgFor}</span> scored, <span className="num">{avgAgainst}</span> against. {luckText}
@@ -142,7 +148,7 @@ function MySeason({ me, gws, leagueId, n }: { me: SeasonRow; gws: number[]; leag
             <tr>
               <th>GW</th><th className="name">Opponent</th><th>Score</th><th>Result</th>
               <th title="Where your score ranked in the league that week">Week rank</th>
-              <th title="League position after that gameweek">Position</th><th />
+              <th title="League position after that gameweek">Position</th>
             </tr>
           </thead>
           <tbody>
@@ -152,9 +158,9 @@ function MySeason({ me, gws, leagueId, n }: { me: SeasonRow; gws: number[]; leag
               const prev = me.cells.get(gw - 1)?.position;
               const move = prev ? prev - c.position : 0;
               return (
-                <tr key={gw}>
+                <LinkRow key={gw} href={viewHref(leagueId, gw, { entry: me.entryId, mode: "review" })}>
                   <td className="num">{gw}</td>
-                  <td className="name">{c.oppName}</td>
+                  <td className="name"><Link className="row-link" href={viewHref(leagueId, gw, { entry: me.entryId, mode: "review" })}>{c.oppName}</Link></td>
                   <td className="num">{c.pf}–{c.pa}</td>
                   <td><span className={`res-pill ${c.result}`}>{RESULT_WORD[c.result]}</span></td>
                   <td className="num">{ordinal(c.weekRank)}</td>
@@ -162,8 +168,7 @@ function MySeason({ me, gws, leagueId, n }: { me: SeasonRow; gws: number[]; leag
                     {ordinal(c.position)}
                     {move !== 0 && <span className={move > 0 ? "up" : "down"} aria-label={move > 0 ? `up ${move}` : `down ${-move}`}> {move > 0 ? "▲" : "▼"}</span>}
                   </td>
-                  <td><Link href={viewHref(leagueId, gw, { entry: me.entryId, mode: "review" })}>Review</Link></td>
-                </tr>
+                </LinkRow>
               );
             })}
           </tbody>
