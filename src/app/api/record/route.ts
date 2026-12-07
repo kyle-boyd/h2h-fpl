@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { loadBootstrap } from "@/lib/matchup";
+import { FplError } from "@/lib/fpl/client";
 import { recordTick } from "@/lib/recorder";
 import { getStore } from "@/lib/store";
 
@@ -27,6 +28,13 @@ export async function GET(req: Request) {
     if (gw === null) return NextResponse.json({ gw: null, status: "idle: no gameweek in progress" });
     return NextResponse.json(await recordTick(gw));
   } catch (e) {
+    // FPL down or mid-update (it serves a holding page while processing a gameweek). Nothing is written on a
+    // failed call and the next call records everything that changed since, so this is not worth an alert: answer
+    // 200 so cron-job.org only emails about failures that need fixing (Upstash, bugs).
+    if (e instanceof FplError) {
+      console.warn("[record] skipped, FPL unavailable", e.status, e.path);
+      return NextResponse.json({ status: `skipped: FPL unavailable (${e.status || "network"} on ${e.path}); the next call catches up` });
+    }
     console.error("[record]", e);
     return NextResponse.json({ error: e instanceof Error ? e.message : "failed" }, { status: 502 });
   }
