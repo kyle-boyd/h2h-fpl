@@ -593,3 +593,23 @@ body[data-nav-pending] > main.grid { display: none !important; }
 .itip-pop.right { right: -6px; } .itip-pop.left { left: -6px; }
 .itip.open .itip-pop { display: block; }
 @media (hover: hover) and (pointer: fine) { .itip:hover .itip-pop { display: block; } }
+
+/* ---------- prep: likely scores chart ---------- */
+.src { position: relative; width: 100%; touch-action: pan-y; }
+.src-grid { stroke: var(--line); stroke-width: 1; }
+.src-base { stroke: var(--line-strong); stroke-width: 1; }
+.src-xlab, .src-rlab { font-size: 11px; fill: var(--muted); font-variant-numeric: tabular-nums; }
+.src-lab { font: 600 11px var(--font-body), sans-serif; fill: var(--ink); paint-order: stroke; stroke: var(--panel); stroke-width: 3px; }
+.src-area { stroke: none; }
+.src-area.me { fill: var(--me); fill-opacity: 0.16; } .src-area.them { fill: var(--them); fill-opacity: 0.16; }
+.src-line { fill: none; stroke-width: 2; stroke-linejoin: round; }
+.src-line.me { stroke: var(--me); } .src-line.them { stroke: var(--them); }
+.src-range { stroke-width: 6; stroke-linecap: round; opacity: 0.45; }
+.src-range.me { stroke: var(--me); } .src-range.them { stroke: var(--them); }
+.src-mean { stroke: var(--panel); stroke-width: 2; }
+.src-mean.me { fill: var(--me); } .src-mean.them { fill: var(--them); }
+.src-hl { fill: var(--ink); opacity: 0.07; }
+.src-legend { display: inline-flex; gap: 12px; text-transform: none; letter-spacing: normal; font-weight: 500; color: var(--muted); }
+.src-legend span { display: inline-flex; align-items: center; gap: 5px; }
+.src-legend i { width: 10px; height: 10px; border-radius: 3px; display: inline-block; }
+.src-legend i.me { background: var(--me); } .src-legend i.them { background: var(--them); }

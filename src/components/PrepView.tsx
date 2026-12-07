@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import InfoTip from "./InfoTip";
+import ScoreRangeChart from "./ScoreRangeChart";
 import VersusHero from "./VersusHero";
 import { projectTeam, simTeamFromProj, type PlayerProj, type ProjRow, type ProjTeam } from "@/lib/fpl/project";
 import { formatChance, marginStats, simulateTeams, winChance } from "@/lib/fpl/sim";
@@ -190,10 +191,7 @@ export default function PrepView({
               <span className="lbl">chance {v.does("me", "win", "wins")}</span>
             </span>
           }
-          axis={{
-            left: <>Likely <b>{sims.me.p10.toFixed(0)}–{sims.me.p90.toFixed(0)}</b></>,
-            right: <>Likely <b>{sims.them.p10.toFixed(0)}–{sims.them.p90.toFixed(0)}</b></>,
-          }}
+          axis={{ left: null, right: null }}
           tags={{ me: v.tag("me"), them: v.tag("them") }}
         />
         <p className="notice small" style={{ marginTop: 12 }}>
@@ -206,6 +204,12 @@ export default function PrepView({
           </InfoTip>
           {prep.them.note && <> {prep.them.note}</>}
         </p>
+
+        <ScoreRangeChart
+          runs={2500}
+          me={{ label: v.tag("me"), samples: sims.me.samples, mean: sims.me.mean, p10: sims.me.p10, p90: sims.me.p90 }}
+          them={{ label: v.tag("them"), samples: sims.them.samples, mean: sims.them.mean, p10: sims.them.p10, p90: sims.them.p90 }}
+        />
 
         {!v.spectator && (
         <section className="panel" aria-label="Your plan">
