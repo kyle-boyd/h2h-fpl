@@ -1,18 +1,25 @@
 "use client";
 
 import { Analytics, type BeforeSendEvent } from "@vercel/analytics/next";
+import { SpeedInsights } from "@vercel/speed-insights/next";
 
 /**
- * Vercel Web Analytics (cookieless page views). The query string is dropped before sending, so team ids (?entry=,
- * ?me=) never reach the analytics; only ?mode= is kept, as it says which view was used.
+ * Vercel Web Analytics (cookieless page views) and Speed Insights (load times on visitors' real devices). The
+ * query string is dropped before sending, so team ids (?entry=, ?me=) never reach either; only ?mode= is kept, as
+ * it says which view was used.
  */
-function strip(event: BeforeSendEvent): BeforeSendEvent {
-  const url = new URL(event.url);
+function stripUrl(href: string): string {
+  const url = new URL(href);
   const mode = url.searchParams.get("mode");
   url.search = mode ? `?mode=${mode}` : "";
-  return { ...event, url: url.toString() };
+  return url.toString();
 }
 
 export default function SiteAnalytics() {
-  return <Analytics beforeSend={strip} />;
+  return (
+    <>
+      <Analytics beforeSend={(e: BeforeSendEvent) => ({ ...e, url: stripUrl(e.url) })} />
+      <SpeedInsights beforeSend={(e) => ({ ...e, url: stripUrl(e.url) })} />
+    </>
+  );
 }
