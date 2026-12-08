@@ -8,7 +8,7 @@ import PrepView from "@/components/PrepView";
 import ReviewSummary from "@/components/ReviewSummary";
 import TopBar from "@/components/TopBar";
 import { WhatIfProvider, WhatIfSummary } from "@/components/WhatIf";
-import { loadMatchup, ViewError, warmReviews, type MatchupView } from "@/lib/matchup";
+import { loadMatchup, noteVisit, ViewError, warmReviews, type MatchupView } from "@/lib/matchup";
 import { after } from "next/server";
 import { matchupHref, viewHref, type ModeParam } from "@/lib/urls";
 import MatchupSelect from "@/components/MatchupSelect";
@@ -41,6 +41,7 @@ export default async function Page({ params, searchParams }: { params: Params; s
   const modeParam = one(sp.mode);
   const forcePick = one(sp.pick) === "1";
 
+  noteVisit();
   let view: MatchupView;
   let timing: Timing;
   try {
@@ -51,15 +52,22 @@ export default async function Page({ params, searchParams }: { params: Params; s
     return <div className="error" role="alert"><strong>Could not load this matchup.</strong><p>{msg}</p></div>;
   }
 
-  // A finished week: once this page is sent, work out every other team's review so switching matchups is instant.
-  if (view.event.finished && view.autoMode === "review") {
-    const others = view.matches
-      .flatMap((x) => [x.entry1.id, x.entry2.id])
-      .filter((id): id is number => id !== null && id !== entry);
-    // The opponent first: the most likely next click.
+  // Once this page is sent, work out the pages most likely to be opened next, so they are ready when clicked:
+  // this team's previous and next finished weeks (the arrows), then every other team in a finished week.
+  if (entry !== null) {
+    const finished = new Set(view.events.filter((e) => e.finished).map((e) => e.id));
+    const neighbours = [gw - 1, gw + 1].filter((g) => finished.has(g));
+    const others =
+      view.event.finished && view.autoMode === "review"
+        ? view.matches.flatMap((x) => [x.entry1.id, x.entry2.id]).filter((id): id is number => id !== null && id !== entry)
+        : [];
+    // The opponent first among the others: the most likely next click.
     const opp = view.matchup?.them.entryId;
     if (opp) others.sort((a, b) => Number(b === opp) - Number(a === opp));
-    after(() => warmReviews(leagueId, gw, others));
+    after(async () => {
+      for (const g of neighbours) await warmReviews(leagueId, g, [entry], `${entry}`, 400);
+      if (others.length) await warmReviews(leagueId, gw, others);
+    });
   }
 
   const mode: ModeParam =
