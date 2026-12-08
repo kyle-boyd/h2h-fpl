@@ -649,3 +649,24 @@ export async function currentGw(): Promise<number> {
   if (cur && !cur.finished) return cur.id;
   return next?.id ?? cur?.id ?? 1;
 }
+
+// Leagues and finished weeks this server has already warmed, so each is done once.
+const warmed = new Set<string>();
+
+/**
+ * Work out every team's review for a finished week ahead of time, one after another, so switching matchups finds
+ * it ready. Meant to run after a page has been sent (next/server's after()), never while someone waits.
+ */
+export async function warmReviews(leagueId: number, gw: number, entryIds: number[]): Promise<void> {
+  const key = `${leagueId}:${gw}`;
+  if (warmed.has(key)) return;
+  warmed.add(key);
+  if (warmed.size > 200) warmed.delete(warmed.values().next().value!);
+  for (const id of entryIds) {
+    try {
+      await loadMatchup(leagueId, gw, id);
+    } catch (e) {
+      console.warn("[warm] review failed", leagueId, gw, id, e);
+    }
+  }
+}

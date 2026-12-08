@@ -8,7 +8,8 @@ import PrepView from "@/components/PrepView";
 import ReviewSummary from "@/components/ReviewSummary";
 import TopBar from "@/components/TopBar";
 import { WhatIfProvider, WhatIfSummary } from "@/components/WhatIf";
-import { loadMatchup, ViewError, type MatchupView } from "@/lib/matchup";
+import { loadMatchup, ViewError, warmReviews, type MatchupView } from "@/lib/matchup";
+import { after } from "next/server";
 import { matchupHref, viewHref, type ModeParam } from "@/lib/urls";
 import MatchupSelect from "@/components/MatchupSelect";
 import { spectatorVoice } from "@/lib/voice";
@@ -16,6 +17,8 @@ import { withTiming, type Timing } from "@/lib/timing";
 import TimingReadout from "@/components/TimingReadout";
 
 export const dynamic = "force-dynamic";
+// Room for after(): warming a finished week's other reviews takes several seconds once the page is sent.
+export const maxDuration = 60;
 
 type Params = Promise<{ leagueId: string; gw: string }>;
 type Search = Promise<Record<string, string | string[] | undefined>>;
@@ -46,6 +49,17 @@ export default async function Page({ params, searchParams }: { params: Params; s
     const msg = e instanceof ViewError ? e.message : "Something went wrong loading this page.";
     if (!(e instanceof ViewError)) console.error(e);
     return <div className="error" role="alert"><strong>Could not load this matchup.</strong><p>{msg}</p></div>;
+  }
+
+  // A finished week: once this page is sent, work out every other team's review so switching matchups is instant.
+  if (view.event.finished && view.autoMode === "review") {
+    const others = view.matches
+      .flatMap((x) => [x.entry1.id, x.entry2.id])
+      .filter((id): id is number => id !== null && id !== entry);
+    // The opponent first: the most likely next click.
+    const opp = view.matchup?.them.entryId;
+    if (opp) others.sort((a, b) => Number(b === opp) - Number(a === opp));
+    after(() => warmReviews(leagueId, gw, others));
   }
 
   const mode: ModeParam =
