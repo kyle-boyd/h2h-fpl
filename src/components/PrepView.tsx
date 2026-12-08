@@ -186,7 +186,7 @@ export default function PrepView({
   const inPlayer = legalTransfer ? players.get(legalTransfer.in) : undefined;
   const bankAfter =
     prep.me.bank !== null && outPlayer && inPlayer ? prep.me.bank + outPlayer.cost - inPlayer.cost : prep.me.bank;
-  // Only transfers FPL would allow are offered; better-projected ones that are not are counted underneath.
+  // Transfers FPL would refuse stay in the list, greyed out with the reason, but cannot be picked.
   const matching = outPlayer
     ? prep.players
         .filter((p) => p.position === outPlayer.position && !squadIds.has(p.id) && p.id !== plan.in)
@@ -194,11 +194,13 @@ export default function PrepView({
         .filter((p) => !query || p.name.toLowerCase().includes(query.toLowerCase()) || p.teamShort.toLowerCase() === query.toLowerCase())
         .sort((a, b) => b.proj - a.proj)
     : [];
-  const allowed = outPlayer ? matching.filter((p) => !transferBlock(prep, players, outPlayer.id, p.id)) : [];
-  const candidates = allowed.slice(0, 12);
-  const blockedAbove = outPlayer && candidates.length
-    ? matching.filter((p) => p.proj > candidates[0].proj && transferBlock(prep, players, outPlayer.id, p.id)).length
-    : 0;
+  const blocks = new Map(outPlayer ? matching.map((p) => [p.id, transferBlock(prep, players, outPlayer.id, p.id)]) : []);
+  const allowed = matching.filter((p) => !blocks.get(p.id));
+  // The 12 best allowed players, plus up to 10 better-projected ones that are not allowed, in projection order.
+  const floor = allowed.length ? allowed[Math.min(11, allowed.length - 1)].proj : -Infinity;
+  const blockedShown = new Set(matching.filter((p) => blocks.get(p.id) && p.proj >= floor).slice(0, 10).map((p) => p.id));
+  const shownAllowed = new Set(allowed.slice(0, 12).map((p) => p.id));
+  const candidates = matching.filter((p) => shownAllowed.has(p.id) || blockedShown.has(p.id));
   const blockedTotal = matching.length - allowed.length;
 
 
@@ -303,16 +305,23 @@ export default function PrepView({
               />
               <ul className="cand">
                 {candidates.map((p) => {
+                  const why = blocks.get(p.id);
                   return (
                     <li key={p.id}>
                       <button
                         type="button"
                         aria-pressed={plan.in === p.id}
+                        disabled={!!why}
+                        className={why ? "blocked" : undefined}
                         onClick={() => save({ ...plan, in: p.id })}
                       >
                         <span>
                           <strong>{p.name}</strong> <span className="muted small">{p.teamShort} · {fixtureText(p)}</span>
-                          {flag(p) && <span className="warn small"> · {flag(p)}</span>}
+                          {why ? (
+                            <span className="cand-why small"> · Can&rsquo;t pick: {why}</span>
+                          ) : (
+                            flag(p) && <span className="warn small"> · {flag(p)}</span>
+                          )}
                         </span>
                         <span className="num">
                           {money(p.cost)} · <strong>{p.proj.toFixed(1)}</strong> ({signed(p.proj - outPlayer.proj)})
@@ -322,19 +331,16 @@ export default function PrepView({
                   );
                 })}
               </ul>
-              {candidates.length === 0 && (
+              {matching.length === 0 ? (
                 <p className="small muted">
-                  {query
-                    ? `No ${POS[outPlayer.position]}${blockedTotal ? " you can afford" : ""} matches "${query}".`
-                    : `No ${POS[outPlayer.position]} fits your budget and the 3-per-club rule.`}
-                  {blockedTotal > 0 && ` ${blockedTotal} more ${blockedTotal === 1 ? "is" : "are"} over budget or from a club you already have 3 of.`}
+                  {query ? `No ${POS[outPlayer.position]} matches "${query}".` : `No other ${POS[outPlayer.position]} to pick.`}
                 </p>
-              )}
-              {candidates.length > 0 && blockedAbove > 0 && (
+              ) : allowed.length === 0 ? (
                 <p className="small muted">
-                  {blockedAbove} higher-projected {blockedAbove === 1 ? "player is" : "players are"} not shown: over budget, or a 4th from one club.
+                  {query ? `No ${POS[outPlayer.position]} matching "${query}"` : `No ${POS[outPlayer.position]}`} fits your budget
+                  and the 3-per-club rule{blockedTotal > candidates.length ? `; the best ${candidates.length} are shown greyed out` : ""}.
                 </p>
-              )}
+              ) : null}
             </div>
           )}
 
