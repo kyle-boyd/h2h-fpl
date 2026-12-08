@@ -8,12 +8,17 @@ import PrepView from "@/components/PrepView";
 import ReviewSummary from "@/components/ReviewSummary";
 import TopBar from "@/components/TopBar";
 import { WhatIfProvider, WhatIfSummary } from "@/components/WhatIf";
-import { loadMatchup, ViewError, type MatchupView } from "@/lib/matchup";
+import { loadMatchup, noteVisit, ViewError, warmReviews, type MatchupView } from "@/lib/matchup";
+import { after } from "next/server";
 import { matchupHref, viewHref, type ModeParam } from "@/lib/urls";
 import MatchupSelect from "@/components/MatchupSelect";
 import { spectatorVoice } from "@/lib/voice";
+import { withTiming, type Timing } from "@/lib/timing";
+import TimingReadout from "@/components/TimingReadout";
 
 export const dynamic = "force-dynamic";
+// Room for after(): warming a finished week's other reviews takes several seconds once the page is sent.
+export const maxDuration = 60;
 
 type Params = Promise<{ leagueId: string; gw: string }>;
 type Search = Promise<Record<string, string | string[] | undefined>>;
@@ -36,13 +41,33 @@ export default async function Page({ params, searchParams }: { params: Params; s
   const modeParam = one(sp.mode);
   const forcePick = one(sp.pick) === "1";
 
+  noteVisit();
   let view: MatchupView;
+  let timing: Timing;
   try {
-    view = await loadMatchup(leagueId, gw, entry);
+    [view, timing] = await withTiming(() => loadMatchup(leagueId, gw, entry));
   } catch (e) {
     const msg = e instanceof ViewError ? e.message : "Something went wrong loading this page.";
     if (!(e instanceof ViewError)) console.error(e);
     return <div className="error" role="alert"><strong>Could not load this matchup.</strong><p>{msg}</p></div>;
+  }
+
+  // Once this page is sent, work out the pages most likely to be opened next, so they are ready when clicked:
+  // this team's previous and next finished weeks (the arrows), then every other team in a finished week.
+  if (entry !== null) {
+    const finished = new Set(view.events.filter((e) => e.finished).map((e) => e.id));
+    const neighbours = [gw - 1, gw + 1].filter((g) => finished.has(g));
+    const others =
+      view.event.finished && view.autoMode === "review"
+        ? view.matches.flatMap((x) => [x.entry1.id, x.entry2.id]).filter((id): id is number => id !== null && id !== entry)
+        : [];
+    // The opponent first among the others: the most likely next click.
+    const opp = view.matchup?.them.entryId;
+    if (opp) others.sort((a, b) => Number(b === opp) - Number(a === opp));
+    after(async () => {
+      for (const g of neighbours) await warmReviews(leagueId, g, [entry], `${entry}`, 400);
+      if (others.length) await warmReviews(leagueId, gw, others);
+    });
   }
 
   const mode: ModeParam =
@@ -183,6 +208,7 @@ export default async function Page({ params, searchParams }: { params: Params; s
         )}
       </main>
       </WhatIfProvider>
+      <TimingReadout timing={timing} />
     </>
   );
 }

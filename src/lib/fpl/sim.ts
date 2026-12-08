@@ -98,8 +98,13 @@ const binom = (n: number, p: number, r: () => number) => {
   return k;
 };
 
-/** Sample one player's remaining points in one fixture. Returns [points, played]. */
-function samplePart(rem: Remaining, pos: Pos, teamGoalsAgainst: number, r: () => number, force = false, noScoring = false): [number, boolean] {
+// samplePart's second result (did the player play), kept in a variable rather than a returned pair: it runs
+// millions of times per page, and allocating a pair each time was a large share of the cost.
+let sampledPlayed = false;
+const done = (pts: number, played: boolean) => { sampledPlayed = played; return pts; };
+
+/** Sample one player's remaining points in one fixture. Returns the points; whether they played is in sampledPlayed. */
+function samplePart(rem: Remaining, pos: Pos, teamGoalsAgainst: number, r: () => number, force = false, noScoring = false): number {
   // Random draws always happen, so forced and baseline runs stay on the same random numbers.
   const attack = noScoring ? 0 : 1;
   const o = rem.o;
@@ -109,7 +114,7 @@ function samplePart(rem: Remaining, pos: Pos, teamGoalsAgainst: number, r: () =>
     if (u < o.pStart) mins = r() < o.p60IfStart ? Math.max(60, o.minIfStart) : 30 + r() * 29;
     else if (u < o.pStart + o.pSub) mins = Math.max(1, o.minIfSub * (0.5 + r()));
     if (force && mins < 60) mins = Math.max(60, o.minIfStart); // forced to play: assume he starts
-    if (mins === 0) return [0, false];
+    if (mins === 0) return done(0, false);
     const f = Math.min(1, mins / 90);
     let pts = mins >= 60 ? 2 : 1;
     pts += attack * poisson(o.goals90 * f, r) * RULES.goal[pos];
@@ -121,16 +126,16 @@ function samplePart(rem: Remaining, pos: Pos, teamGoalsAgainst: number, r: () =>
     pts += Math.min(3, poisson(o.bonus90 * f, r));
     if (pos !== 1 && mins >= 45 && r() < o.dcPerStart) pts += RULES.dcPoints;
     pts += o.cards90 * f; // small expected value; not worth sampling
-    return [pts, true];
+    return done(pts, true);
   }
 
   // ---- fixture in progress ----
-  if (rem.status === "subbedOff") return [0, rem.minutesNow > 0];
+  if (rem.status === "subbedOff") return done(0, rem.minutesNow > 0);
   let minsLeft = rem.remFrac * 90;
   let minutesNow = rem.minutesNow;
   if (rem.status === "unused") {
     // Might still come on: chance scales with time left.
-    if (r() >= o.pSub * Math.min(1, rem.remFrac * 1.5) && !force) return [0, false];
+    if (r() >= o.pSub * Math.min(1, rem.remFrac * 1.5) && !force) return done(0, false);
     minsLeft *= 0.4 + 0.6 * r() * 0.5;
     minutesNow = 0;
   }
@@ -158,7 +163,7 @@ function samplePart(rem: Remaining, pos: Pos, teamGoalsAgainst: number, r: () =>
     if (rem.dcNow + poisson(pace * f, r) >= need) delta += RULES.dcPoints;
   }
   delta += o.cards90 * f;
-  return [delta, true];
+  return done(delta, true);
 }
 
 /** Simulate a team many times, applying autosubs and captaincy each run. */
@@ -170,92 +175,138 @@ export function simulateTeams(teams: SimTeam[], runs = 3000, seed = 7, forced: F
   const noScoring = new Set(forced.noMoreScoring ?? []);
   const r = rng(seed);
   const out = teams.map(() => new Float64Array(runs));
-  const keys = new Set<string>();
-  for (const t of teams) for (const p of t.players) for (const rem of p.remaining) keys.add(rem.key);
+
+  // Fixture-team keys as indexes into flat arrays, in first-seen order (the order goals are drawn in).
+  const keyIdx = new Map<string, number>();
+  for (const t of teams) for (const p of t.players) for (const rem of p.remaining) if (!keyIdx.has(rem.key)) keyIdx.set(rem.key, keyIdx.size);
+  const keys = [...keyIdx.keys()];
+  const nk = keys.length;
   // Expected goals against per fixture-team key (time-left scaled for fixtures in progress).
-  const lambda = new Map<string, number>();
+  const lambda = new Float64Array(nk);
+  const seen = new Uint8Array(nk);
   for (const t of teams)
     for (const p of t.players)
-      for (const rem of p.remaining)
-        if (!lambda.has(rem.key)) lambda.set(rem.key, rem.o.teamConcede * (rem.kind === "partial" ? rem.remFrac : 1));
+      for (const rem of p.remaining) {
+        const k = keyIdx.get(rem.key)!;
+        if (!seen[k]) { seen[k] = 1; lambda[k] = rem.o.teamConcede * (rem.kind === "partial" ? rem.remFrac : 1); }
+      }
+  const zero = keys.map((k) => zeroGa.has(k));
+  const add = keys.map((k) => addGa[k] ?? 0);
+  const ga = new Float64Array(nk);
+
+  // Per team and player, everything that does not change between runs.
+  const prep = teams.map((t) => ({
+    t,
+    plan: new TeamPlan(t),
+    players: t.players.map((p) => ({
+      p,
+      base: p.current + (extra[p.id] ?? 0),
+      playedBase: p.playedAlready || p.id in extra,
+      force: mustPlay.has(p.id),
+      rems: p.remaining.map((rem) => ({ rem, k: keyIdx.get(rem.key)!, noScore: noScoring.has(rem.key) })),
+    })),
+    part: t.players.map((p) => new Float64Array(p.remaining.length)),
+    byKey: new Float64Array(nk),
+    keyOrder: [] as number[], // keys in the order they first got points (the order of the old Map)
+    touched: new Uint8Array(nk),
+  }));
 
   const pts = new Float64Array(15);
   const played = new Uint8Array(15);
   const mult = new Float64Array(15);
-  // Points sampled from each remaining part, per player, this run.
-  const partPts = teams.map((t) => t.players.map((p) => new Float64Array(p.remaining.length)));
-  const byKey = teams.map(() => new Map<string, number>());
   for (let i = 0; i < runs; i++) {
-    const ga = new Map<string, number>();
     // Always draw, then override, so forced and baseline runs use the same random numbers.
-    for (const k of keys) {
-      const n = poisson(lambda.get(k) ?? 0, r);
-      ga.set(k, zeroGa.has(k) ? 0 : n + (addGa[k] ?? 0));
+    for (let k = 0; k < nk; k++) {
+      const n = poisson(lambda[k], r);
+      ga[k] = zero[k] ? 0 : n + add[k];
     }
-    teams.forEach((t, ti) => {
-      t.players.forEach((p, j) => {
-        let total = p.current + (extra[p.id] ?? 0);
-        let pl = p.playedAlready || p.id in extra;
-        const force = mustPlay.has(p.id);
-        p.remaining.forEach((rem, k) => {
-          const [x, didPlay] = samplePart(rem, p.pos, ga.get(rem.key) ?? 0, r, force, noScoring.has(rem.key));
-          partPts[ti][j][k] = x;
+    for (let ti = 0; ti < prep.length; ti++) {
+      const tp = prep[ti];
+      const ps = tp.players;
+      for (let j = 0; j < ps.length; j++) {
+        const pp = ps[j];
+        let total = pp.base;
+        let pl = pp.playedBase;
+        const part = tp.part[j];
+        for (let q = 0; q < pp.rems.length; q++) {
+          const rr = pp.rems[q];
+          const x = samplePart(rr.rem, pp.p.pos, ga[rr.k], r, pp.force, rr.noScore);
+          part[q] = x;
           total += x;
-          pl = pl || didPlay;
-        });
+          pl = pl || sampledPlayed;
+        }
         pts[j] = total;
         played[j] = pl ? 1 : 0;
-      });
-      out[ti][i] = teamScore(t, pts, played, mult);
-      const bk = byKey[ti];
-      t.players.forEach((p, j) => {
-        if (!mult[j]) return;
-        p.remaining.forEach((rem, k) => bk.set(rem.key, (bk.get(rem.key) ?? 0) + partPts[ti][j][k] * mult[j]));
-      });
-    });
+      }
+      out[ti][i] = tp.plan.score(pts, played, mult);
+      for (let j = 0; j < ps.length; j++) {
+        if (!mult[j]) continue;
+        const rems = ps[j].rems, part = tp.part[j];
+        for (let q = 0; q < rems.length; q++) {
+          const k = rems[q].k;
+          if (!tp.touched[k]) { tp.touched[k] = 1; tp.keyOrder.push(k); }
+          tp.byKey[k] += part[q] * mult[j];
+        }
+      }
+    }
   }
   return out.map((s, ti) => {
     const sorted = Float64Array.from(s).sort();
     const q = (x: number) => sorted[Math.min(sorted.length - 1, Math.floor(x * sorted.length))];
     const bk: Record<string, number> = {};
-    for (const [k, v] of byKey[ti]) bk[k] = v / runs;
+    for (const k of prep[ti].keyOrder) bk[keys[k]] = prep[ti].byKey[k] / runs;
     return { mean: s.reduce((a, b) => a + b, 0) / s.length, p10: q(0.1), p90: q(0.9), samples: s, byKey: bk };
   });
 }
 
-/** Team total for one run. Fills `mult` with each player's effective multiplier (0 = not counting). */
-function teamScore(t: SimTeam, pts: Float64Array, played: Uint8Array, mult: Float64Array): number {
-  const n = t.players.length;
-  const counts = new Uint8Array(n);
-  for (let j = 0; j < n; j++) counts[j] = t.benchBoost || j < 11 ? 1 : 0;
-  if (!t.benchBoost) {
-    const used = new Uint8Array(n);
-    for (let j = 0; j < 11 && j < n; j++) {
-      if (played[j]) continue;
-      for (let b = 11; b < n; b++) {
-        if (used[b] || !played[b]) continue;
-        const sp = t.players[j].pos, bp = t.players[b].pos;
-        if ((sp === 1) !== (bp === 1)) continue;
-        const c: Record<number, number> = { 1: 0, 2: 0, 3: 0, 4: 0 };
-        for (let k = 0; k < n; k++) if (counts[k] && k !== j) c[t.players[k].pos]++;
-        c[bp]++;
-        if (c[1] !== 1 || c[2] < t.minPlay[2] || c[3] < t.minPlay[3] || c[4] < t.minPlay[4]) continue;
-        counts[j] = 0;
-        counts[b] = 1;
-        used[b] = 1;
-        break;
+/** FPL's autosub and captaincy rules for one team, with what does not change between runs worked out once. */
+class TeamPlan {
+  private n: number;
+  private pos: Uint8Array;
+  private ci: number;
+  private vi: number;
+  private counts: Uint8Array;
+  private used: Uint8Array;
+  private c = new Int32Array(5);
+  constructor(private t: SimTeam) {
+    this.n = t.players.length;
+    this.pos = Uint8Array.from(t.players.map((p) => p.pos));
+    this.ci = t.players.findIndex((p) => p.id === t.captainId);
+    this.vi = t.players.findIndex((p) => p.id === t.viceId);
+    this.counts = new Uint8Array(this.n);
+    this.used = new Uint8Array(this.n);
+  }
+  score(pts: Float64Array, played: Uint8Array, mult: Float64Array): number {
+    const { t, n, pos, counts, used, c } = this;
+    for (let j = 0; j < n; j++) counts[j] = t.benchBoost || j < 11 ? 1 : 0;
+    if (!t.benchBoost) {
+      used.fill(0);
+      for (let j = 0; j < 11 && j < n; j++) {
+        if (played[j]) continue;
+        for (let b = 11; b < n; b++) {
+          if (used[b] || !played[b]) continue;
+          const sp = pos[j], bp = pos[b];
+          if ((sp === 1) !== (bp === 1)) continue;
+          c[1] = 0; c[2] = 0; c[3] = 0; c[4] = 0;
+          for (let k = 0; k < n; k++) if (counts[k] && k !== j) c[pos[k]]++;
+          c[bp]++;
+          if (c[1] !== 1 || c[2] < t.minPlay[2] || c[3] < t.minPlay[3] || c[4] < t.minPlay[4]) continue;
+          counts[j] = 0;
+          counts[b] = 1;
+          used[b] = 1;
+          break;
+        }
       }
     }
+    const ci = this.ci, vi = this.vi;
+    const capIdx = ci >= 0 && played[ci] ? ci : vi >= 0 && played[vi] && counts[vi] ? vi : -1;
+    let total = -t.hits;
+    for (let j = 0; j < n; j++) {
+      mult[j] = counts[j] ? (j === capIdx ? t.captainMult : 1) : 0;
+      total += pts[j] * mult[j];
+    }
+    return total;
   }
-  const ci = t.players.findIndex((p) => p.id === t.captainId);
-  const vi = t.players.findIndex((p) => p.id === t.viceId);
-  const capIdx = ci >= 0 && played[ci] ? ci : vi >= 0 && played[vi] && counts[vi] ? vi : -1;
-  let total = -t.hits;
-  for (let j = 0; j < n; j++) {
-    mult[j] = counts[j] ? (j === capIdx ? t.captainMult : 1) : 0;
-    total += pts[j] * mult[j];
-  }
-  return total;
 }
 
 /** Chance that team A beats team B (draw counts half), from paired samples. */

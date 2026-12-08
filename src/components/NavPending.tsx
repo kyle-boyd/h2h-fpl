@@ -3,6 +3,7 @@
 import { usePathname, useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import MatchupSkeleton from "./MatchupSkeleton";
+import { markNavStart } from "./TimingReadout";
 
 const EVENT = "fpl:navigating";
 const MATCHUP_PAGE = /^\/league\/\d+\/gw\/\d+$/;
@@ -38,6 +39,7 @@ export default function NavPending() {
     let t: ReturnType<typeof setTimeout> | undefined;
     const from = () => location.pathname + location.search;
     const soon = () => {
+      markNavStart();
       clearTimeout(t);
       const at = from();
       t = setTimeout(() => { if (from() === at) setPending(true); }, 120);

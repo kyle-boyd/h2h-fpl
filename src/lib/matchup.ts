@@ -2,6 +2,7 @@ import "server-only";
 import type { VoiceData } from "./voice";
 import { unstable_cache } from "next/cache";
 import { FplError, fplGet, TTL } from "./fpl/client";
+import { mark } from "./timing";
 import {
   ParseError,
   parseBootstrap,
@@ -230,12 +231,25 @@ const cachedBootstrap = (ttl: number) =>
     revalidate: ttl,
   })();
 
+// The parsed player database, kept in this server's memory: reading it from Vercel's shared cache (~200 KB) and
+// parsing it took a noticeable share of every page. Refreshed after a minute, so the shared cache's own timing
+// (an hour, five minutes near a deadline) still decides how fresh it is.
+const bootMemo = new Map<number, { expires: number; value: Promise<Bootstrap> }>();
+function bootstrapFor(ttl: number): Promise<Bootstrap> {
+  const hit = bootMemo.get(ttl);
+  if (hit && hit.expires > Date.now()) return hit.value;
+  const value = cachedBootstrap(ttl).then(parseBootstrap);
+  bootMemo.set(ttl, { expires: Date.now() + 60_000, value });
+  value.catch(() => bootMemo.delete(ttl));
+  return value;
+}
+
 export async function loadBootstrap(): Promise<Bootstrap> {
-  const boot = parseBootstrap(await cachedBootstrap(TTL.static));
+  const boot = await bootstrapFor(TTL.static);
   // Refresh more often in the 24h before a deadline (prices, injury news).
   const next = boot.events.find((e) => e.isNext);
   if (next && Date.parse(next.deadline) - Date.now() < 24 * 3600_000) {
-    return parseBootstrap(await cachedBootstrap(TTL.staticNearDeadline));
+    return bootstrapFor(TTL.staticNearDeadline);
   }
   return boot;
 }
@@ -280,6 +294,7 @@ export async function loadMatchup(leagueId: number, gw: number, entryId: number 
       fplGet(`/leagues-h2h-matches/league/${leagueId}/?event=${gw}`, TTL.league),
       fplGet(`/fixtures/?event=${gw}`, TTL.fixtures),
     ]);
+    mark("FPL basics");
     if (!standingsRaw) throw new ViewError(`League ${leagueId} was not found, or it is not a head to head league.`);
     const event = boot.events.find((e) => e.id === gw);
     if (!event) throw new ViewError(`Gameweek ${gw} does not exist this season.`);
@@ -293,6 +308,7 @@ export async function loadMatchup(leagueId: number, gw: number, entryId: number 
 
     const autoMode = modeFor(event);
     const form = await loadForm(leagueId, gw, standings.startEvent, boot.events, standings.rows);
+    mark("form");
     const base: MatchupView = {
       leagueId,
       leagueName: standings.leagueName,
@@ -342,6 +358,7 @@ export async function loadMatchup(leagueId: number, gw: number, entryId: number 
       });
     }
 
+    mark("picks");
     const liveMatches: LiveMatch[] = matches.map((x) => ({
       ...x,
       live1: x.entry1.id !== null ? scored.get(x.entry1.id)?.netPoints ?? x.entry1.points : x.entry1.points,
@@ -353,7 +370,9 @@ export async function loadMatchup(leagueId: number, gw: number, entryId: number 
     // Model projections: prep, live "projected final", and the review luck check.
     const needProj = autoMode === "prep" || entryId !== null;
     const { model, gws } = needProj ? await loadModel(gw, boot.events, boot) : { model: null, gws: [] as number[] };
+    mark("model");
     const projPlayers = model ? playerProjections(boot, model, fixtures, autoMode) : [];
+    mark("projections");
 
     const { table, tableIsLive } = liveTable(standings.rows, liveMatches, gw, standings.startEvent, autoMode);
     const withLive = { ...base, matches: liveMatches, table, tableIsLive };
@@ -382,6 +401,7 @@ export async function loadMatchup(leagueId: number, gw: number, entryId: number 
     let projectedFinal: MatchupView["projectedFinal"] = null;
     let timeline: MatchupView["timeline"] = null;
     const recLog = autoMode !== "prep" && entryId !== null ? await loadRecording(gw) : [];
+    if (autoMode !== "prep") mark("recording");
     const recorded =
       recLog.length && parsedPicks.has(entryId!) && parsedPicks.has(them.entryId)
         ? { log: recLog, me: parsedPicks.get(entryId!)!, them: parsedPicks.get(them.entryId)! }
@@ -426,6 +446,7 @@ export async function loadMatchup(leagueId: number, gw: number, entryId: number 
       ({ projectedFinal, whatIf, stillToPlay, stillToPlayOther, timeline } = out);
     }
 
+    if (autoMode === "live") mark("live sims");
     let review: MatchupView["review"] = null;
     if (autoMode === "review" && me.team && them.team) {
       const meTeam = me.team, themTeam = them.team;
@@ -463,9 +484,11 @@ export async function loadMatchup(leagueId: number, gw: number, entryId: number 
       timeline = out.timeline;
     }
 
+    if (autoMode === "review") mark("review sims");
     let prep: PrepData | null = null;
     if (autoMode === "prep") {
       const [meBase, themBase] = await Promise.all([likelyBase(entryId, gw), likelyBase(theirs.id, gw)]);
+      mark("prep");
       prep = {
         players: projPlayers,
         me: meBase,
@@ -625,4 +648,47 @@ export async function currentGw(): Promise<number> {
   // If the current GW is finished and the next deadline is upcoming, show the next one (prep).
   if (cur && !cur.finished) return cur.id;
   return next?.id ?? cur?.id ?? 1;
+}
+
+// Leagues and finished weeks this server has already warmed, so each is done once.
+const warmed = new Set<string>();
+
+// The simulations block this server while they run, so background warming must never sit in front of a real
+// visitor: it does one page at a time, and waits while anyone has made a request in the last 1.5 seconds.
+let lastVisit = 0;
+/** Call at the start of every real page request. */
+export function noteVisit() {
+  lastVisit = Date.now();
+}
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+async function whenQuiet(deadline: number, quietMs: number): Promise<boolean> {
+  while (Date.now() - lastVisit < quietMs) {
+    if (Date.now() > deadline) return false;
+    await sleep(250);
+  }
+  return true;
+}
+
+/**
+ * Work out every team's review for a finished week ahead of time, one after another, so switching matchups finds
+ * it ready. Meant to run after a page has been sent (next/server's after()), never while someone waits.
+ */
+/**
+ * `quietMs`: how long since the last visit before starting each page. Short for the arrows' neighbouring weeks (one
+ * page, wanted within a second), longer for the rest of the league.
+ */
+export async function warmReviews(leagueId: number, gw: number, entryIds: number[], scope = "all", quietMs = 1500): Promise<void> {
+  const key = `${leagueId}:${gw}:${scope}`;
+  if (warmed.has(key)) return;
+  warmed.add(key);
+  if (warmed.size > 200) warmed.delete(warmed.values().next().value!);
+  const deadline = Date.now() + 45_000; // within the page's maxDuration
+  for (const id of entryIds) {
+    if (!(await whenQuiet(deadline, quietMs))) { warmed.delete(key); return; } // too busy: let a later page try again
+    try {
+      await loadMatchup(leagueId, gw, id);
+    } catch (e) {
+      console.warn("[warm] review failed", leagueId, gw, id, e);
+    }
+  }
 }
