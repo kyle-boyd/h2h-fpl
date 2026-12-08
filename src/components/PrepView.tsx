@@ -21,7 +21,7 @@ const signed = (n: number) => (n > 0 ? `+${n.toFixed(1)}` : n < 0 ? `−${Math.a
 function fixtureText(p: PlayerProj) {
   if (p.fixtures.length === 0) return "No game this week";
   return p.fixtures
-    .map((f) => `${f.opp} (${f.home ? "H" : "A"})${f.difficulty >= 4 ? " · tough" : f.difficulty <= 2 ? " · easy" : ""}`)
+    .map((f) => `${f.opp} (${f.home ? "H" : "A"}) · ${f.difficulty >= 4 ? "tough" : f.difficulty <= 2 ? "easy" : "medium"}`)
     .join(", ");
 }
 function flag(p: PlayerProj) {
@@ -385,7 +385,17 @@ export default function PrepView({
         )}
 
         <section className="panel" aria-label="Likely teams">
-          <h2><span>Likely teams, projected</span><TeamViewToggle /></h2>
+          <h2>
+            <span>
+              Likely teams, projected
+              <InfoTip label="About these numbers" align="left">
+                Each number is the player&rsquo;s projected points this gameweek, captain included. Easy, medium or tough is
+                FPL&rsquo;s fixture difficulty (1&ndash;2, 3, 4&ndash;5 out of 5). Form is FPL&rsquo;s average points per match over
+                the last 30 days.
+              </InfoTip>
+            </span>
+            <TeamViewToggle />
+          </h2>
           <div className="groups tv-list">
             {([["me", g.onlyMine, (s: (typeof g.shared)[number]) => s.mine], ["them", g.onlyTheirs, (s: (typeof g.shared)[number]) => s.theirs]] as const).map(
               ([w, only, pick]) => (
@@ -410,7 +420,7 @@ export default function PrepView({
               ),
             )}
           </div>
-          <PitchPair>
+          <PitchPair projected>
             {([["me", me], ["them", themBase]] as const).map(([w, t]) => (
               <Pitch
                 key={w}

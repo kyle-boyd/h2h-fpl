@@ -26,20 +26,23 @@ export function LeagueColumn({ view, entry, viewer = entry, mode = null }: { vie
       <section className="panel" aria-label="League table">
         <h2>
           <span>
-            {view.tableIsLive ? (live ? "Live table" : "Table incl. this week") : "Table"}
+            {view.tableIsLive ? (live ? "Live table" : `Table after GW ${view.gw}`) : `Table before GW ${view.gw}`}
             <InfoTip label="About this table" align="left">
               {view.tableIsLive
-                ? `Includes GW ${view.gw} results${live ? " as they stand now" : ""}. ▲▼ = change vs FPL's saved table.`
-                : view.autoMode === "review" ? "FPL's current table (not as it stood in this gameweek)." : "FPL's current table."}{" "}
-              Tap a team to open its matchup; hover a team for W-D-L and points scored.
+                ? live
+                  ? `Includes GW ${view.gw} results as they stand now. ▲▼ = places moved this week.`
+                  : `The table as it stood once GW ${view.gw} finished. ▲▼ = places moved that week.`
+                : `The table going into GW ${view.gw}.`}{" "}
+              W-D-L = won, drawn, lost. Form = the last 5 results before this gameweek, oldest first. Tap a team to open its matchup.
             </InfoTip>
           </span>
         </h2>
         <table className="tbl">
-          <colgroup><col className="c-rank" /><col /><col className="c-form" /><col className="c-pts" /></colgroup>
+          <colgroup><col className="c-rank" /><col /><col className="c-wdl" /><col className="c-form" /><col className="c-pts" /></colgroup>
           <thead>
             <tr>
               <th>#</th><th className="name">Team</th>
+              <th className="wdl" title="Won, drawn, lost">W-D-L</th>
               <th className="name" title="Last 5 results before this gameweek, oldest first">Form</th>
               <th title="League points">Pts</th>
             </tr>
@@ -56,9 +59,9 @@ export function LeagueColumn({ view, entry, viewer = entry, mode = null }: { vie
                   <td className="num">{r.liveRank}</td>
                   <td className="name" title={`${r.entryName} · ${r.playerName} · ${w}-${d}-${l} · ${r.livePointsFor} points scored`}>
                     <Link className="row-link" href={teamHref(r.entryId)}>
-                    {move !== 0 && (
+                    {move !== 0 && r.played > 0 && (
                       <span className={move > 0 ? "up" : "down"} aria-label={move > 0 ? `up ${move}` : `down ${-move}`}>
-                        {move > 0 ? "▲" : "▼"}{" "}
+                        {move > 0 ? "▲" : "▼"}
                       </span>
                     )}
                     {r.entryName}
@@ -66,6 +69,7 @@ export function LeagueColumn({ view, entry, viewer = entry, mode = null }: { vie
                     {!v.spectator && r.entryId === entry && <span className="sr-only"> (you)</span>}
                     {!v.spectator && r.entryId === themId && <span className="sr-only"> (opponent)</span>}
                   </td>
+                  <td className="num wdl">{w}-{d}-{l}</td>
                   <td className="form">
                     <span className="form-pills" aria-label={form.map((x) => RESULT_WORD[x.result]).join(", ") || "No results yet"}>
                       {form.map((x) => (

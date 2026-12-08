@@ -95,15 +95,16 @@ async function MatchupPage({ params, searchParams }: { params: Params; searchPar
     after(() => done);
   }
 
-  const mode: ModeParam =
-    modeParam === "prep" || modeParam === "live" || modeParam === "review" ? modeParam : view.autoMode;
-  const explicitMode = mode !== view.autoMode ? mode : null;
+  // Each gameweek has one mode, set by the clock: the data for the others is never worked out. An old link asking
+  // for another mode goes to the plain address.
+  const mode: ModeParam = view.autoMode;
 
   // ?me= is the viewer's own team when they open a matchup they are not in.
   const meRaw = posInt(one(sp.me));
   const viewer = meRaw && meRaw !== entry && view.standings.some((r) => r.entryId === meRaw) ? meRaw : null;
   // Their own match, opened from the opponent's side: show it the normal way round.
-  if (viewer && view.matchup?.them.entryId === viewer) redirect(viewHref(leagueId, gw, { entry: viewer, mode: explicitMode }));
+  if (viewer && view.matchup?.them.entryId === viewer) redirect(viewHref(leagueId, gw, { entry: viewer }));
+  if (modeParam !== undefined) redirect(viewHref(leagueId, gw, { entry, me: viewer }));
   const spectating = viewer !== null && !view.meMissing && !forcePick;
   if (spectating && view.matchup) view.voice = spectatorVoice(view.matchup.me, view.matchup.them);
 
@@ -129,7 +130,7 @@ async function MatchupPage({ params, searchParams }: { params: Params; searchPar
         <EntryPicker
           leagueId={leagueId}
           gw={gw}
-          mode={modeParam === mode && mode !== view.autoMode ? mode : null}
+          mode={null}
           teams={view.standings}
           forcePick={forcePick || view.meMissing === "notInLeague"}
           message={view.meMissing === "notInLeague" ? `Team ${entry} is not in ${view.leagueName}. Pick a team from this league.` : undefined}
@@ -143,7 +144,7 @@ async function MatchupPage({ params, searchParams }: { params: Params; searchPar
   const started = view.autoMode !== "prep";
   // Each option reads the way its page does: the team on the left first. Your own match goes first in the list.
   const options = view.matches.map((mt) => {
-    const { hasViewer, href } = matchupHref(leagueId, gw, mt, me, explicitMode);
+    const { hasViewer, href } = matchupHref(leagueId, gw, mt, me, null);
     const shown = mt.entry1.id === entry || mt.entry2.id === entry;
     const left = shown ? entry : hasViewer ? me : mt.entry1.id;
     const flip = mt.entry2.id === left;
@@ -166,7 +167,7 @@ async function MatchupPage({ params, searchParams }: { params: Params; searchPar
           )}
           <span className="phone-only mx-wrap"><MatchupSelect options={options} /></span>
           {spectating && (
-            <Link href={viewHref(leagueId, gw, { entry: viewer, mode: explicitMode })}>
+            <Link href={viewHref(leagueId, gw, { entry: viewer })}>
               ← <span className="desktop-only">Back to </span>my match
             </Link>
           )}
@@ -174,7 +175,7 @@ async function MatchupPage({ params, searchParams }: { params: Params; searchPar
       </div>
       <main className="grid">
         <aside className="col-left">
-          <LeagueColumn view={view} entry={entry} viewer={spectating ? viewer : entry} mode={explicitMode} />
+          <LeagueColumn view={view} entry={entry} viewer={spectating ? viewer : entry} />
         </aside>
 
         {mode === "prep" && view.prep && m ? (
@@ -193,14 +194,10 @@ async function MatchupPage({ params, searchParams }: { params: Params; searchPar
         <div className="col-middle">
           {view.notes.map((n) => <p key={n} className="notice">{n}</p>)}
 
-          {mode === "prep" && view.prep && m ? null : mode === "prep" ? (
+          {mode === "prep" ? (
             <section className="panel">
               <h2>Prep</h2>
-              <p className="muted">
-                {view.autoMode === "prep"
-                  ? "No matchup found to prepare for."
-                  : "Prep is only available before the deadline, when picks are still hidden. Switch to Live or Review."}
-              </p>
+              <p className="muted">No matchup found to prepare for.</p>
             </section>
           ) : hasPicks ? (
             <>
@@ -208,23 +205,16 @@ async function MatchupPage({ params, searchParams }: { params: Params; searchPar
             </>
           ) : (
             <section className="panel">
-              <p className="muted">
-                {view.autoMode === "prep"
-                  ? "Picks for this gameweek are not public until the deadline passes."
-                  : "No picks to show for this matchup."}
-              </p>
+              <p className="muted">No picks to show for this matchup.</p>
             </section>
           )}
           {!spectating && <SwitchTeamLink view={view} />}
         </div>
 
         <aside className="col-right">
-          {mode === "review" && !view.event.finished && (
-            <section className="panel"><h2>Review</h2><p className="muted small">The review appears once every match in this gameweek is finished.</p></section>
-          )}
           {mode !== "prep" && hasPicks && (
             <>
-              {mode === "review" && view.event.finished && <ReviewSummary view={view} />}
+              {mode === "review" && <ReviewSummary view={view} />}
               {mode === "live" && view.whatIf && <WhatIfSummary />}
             </>
           )}

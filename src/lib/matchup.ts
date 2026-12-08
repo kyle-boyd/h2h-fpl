@@ -331,7 +331,7 @@ export async function loadMatchup(leagueId: number, gw: number, entryId: number 
     if (hasNext) notes.push("Only the first page of this gameweek's matches is shown.");
 
     const autoMode = modeFor(event);
-    const form = await loadForm(leagueId, gw, standings.startEvent, boot.events, standings.rows);
+    const { form, before } = await loadHistory(leagueId, gw, standings.startEvent, boot.events, standings.rows);
     mark("form");
     const base: MatchupView = {
       leagueId,
@@ -398,7 +398,7 @@ export async function loadMatchup(leagueId: number, gw: number, entryId: number 
     const projPlayers = model ? playerProjections(boot, model, fixtures, autoMode) : [];
     mark("projections");
 
-    const { table, tableIsLive } = liveTable(standings.rows, liveMatches, gw, standings.startEvent, autoMode);
+    const { table, tableIsLive } = liveTable(before, liveMatches, gw, standings.startEvent, autoMode);
     const withLive = { ...base, matches: liveMatches, table, tableIsLive };
 
     if (entryId === null) return { ...withLive, meMissing: "noEntry" };
@@ -517,7 +517,7 @@ export async function loadMatchup(leagueId: number, gw: number, entryId: number 
         players: projPlayers,
         me: meBase,
         them: themBase,
-        stakes: leagueStakes(standings.rows, entryId, theirs.id),
+        stakes: leagueStakes(before, entryId, theirs.id),
         windowGws: gws,
         minPlay: boot.minPlay,
       };
@@ -547,25 +547,58 @@ export async function loadMatchup(leagueId: number, gw: number, entryId: number 
 }
 
 /** Last 5 finished H2H gameweeks before `gw`, per team (oldest first). Finished weeks are cached a day. */
-async function loadForm(leagueId: number, gw: number, startEvent: number, events: GameEvent[], rows: StandingRow[]): Promise<FormRow[]> {
-  const gws = events.filter((e) => e.finished && e.id < gw && e.id >= startEvent).map((e) => e.id).slice(-5);
+/**
+ * Each team's last five results before this gameweek, and the table as it stood before it. FPL only publishes
+ * today's table, so for an older gameweek the table is rebuilt from the results of every week before it.
+ */
+async function loadHistory(
+  leagueId: number, gw: number, startEvent: number, events: GameEvent[], rows: StandingRow[],
+): Promise<{ form: FormRow[]; before: StandingRow[] }> {
+  const prior = events.filter((e) => e.finished && e.id < gw && e.id >= startEvent).map((e) => e.id);
+  // FPL's table already stands before this gameweek unless a team has played more weeks than that.
+  const rebuild = rows.some((r) => r.played > prior.length);
+  const gws = rebuild ? prior : prior.slice(-5);
   const weeks = await Promise.all(
     gws.map(async (k) => {
       const raw = await fplGet(`/leagues-h2h-matches/league/${leagueId}/?event=${k}`, TTL.picksFinished);
       return { gw: k, matches: raw ? parseMatches(raw).matches : [] };
     }),
   );
-  return rows.map((r) => {
-    const results: FormRow["results"] = [];
+  const resultsOf = (entryId: number) => {
+    const out: FormRow["results"] = [];
     for (const w of weeks) {
-      const m = w.matches.find((x) => x.entry1.id === r.entryId || x.entry2.id === r.entryId);
+      const m = w.matches.find((x) => x.entry1.id === entryId || x.entry2.id === entryId);
       if (!m) continue;
-      const [a, b] = m.entry1.id === r.entryId ? [m.entry1, m.entry2] : [m.entry2, m.entry1];
-      results.push({ gw: w.gw, result: a.points > b.points ? "W" : a.points < b.points ? "L" : "D", pf: a.points, pa: b.points, opp: b.name });
+      const [a, b] = m.entry1.id === entryId ? [m.entry1, m.entry2] : [m.entry2, m.entry1];
+      out.push({ gw: w.gw, result: a.points > b.points ? "W" : a.points < b.points ? "L" : "D", pf: a.points, pa: b.points, opp: b.name });
     }
+    return out;
+  };
+  const all = new Map(rows.map((r) => [r.entryId, resultsOf(r.entryId)]));
+  const form = rows.map((r) => {
+    const results = all.get(r.entryId)!.slice(-5);
     const avg = results.length ? Math.round(results.reduce((x, y) => x + y.pf, 0) / results.length) : 0;
     return { entryId: r.entryId, name: r.entryName, results, avg };
   });
+  if (!rebuild) return { form, before: rows };
+
+  const count = (rs: FormRow["results"], x: "W" | "D" | "L") => rs.filter((y) => y.result === x).length;
+  const rebuilt = rows.map((r) => {
+    const rs = all.get(r.entryId)!;
+    const won = count(rs, "W"), drawn = count(rs, "D"), lost = count(rs, "L");
+    return {
+      ...r, won, drawn, lost, played: rs.length,
+      points: won * 3 + drawn, pointsFor: rs.reduce((x, y) => x + y.pf, 0),
+    };
+  });
+  // FPL's order: league points, then points scored.
+  const sorted = rebuilt.sort((a, b) => b.points - a.points || b.pointsFor - a.pointsFor);
+  sorted.forEach((r, i) => {
+    const p = sorted[i - 1];
+    r.rank = p && p.points === r.points && p.pointsFor === r.pointsFor ? p.rank : i + 1;
+    r.lastRank = r.rank;
+  });
+  return { form, before: sorted };
 }
 
 function buildStillToPlay(

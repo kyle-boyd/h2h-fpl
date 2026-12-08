@@ -53,7 +53,18 @@ export function Pitch({ label, side, players }: { label: string; side: "me" | "t
   );
 }
 
-/** Both teams' pitches: side by side when there is room, stacked when there is not. */
-export function PitchPair({ children }: { children: React.ReactNode }) {
-  return <div className="tv-pitch pitch-pair">{children}</div>;
+/** Both teams' pitches: side by side when there is room, stacked when there is not, with a key to the marks. */
+export function PitchPair({ children, projected = false }: { children: React.ReactNode; projected?: boolean }) {
+  return (
+    <div className="tv-pitch pitch-wrap">
+      <div className="pitch-pair">{children}</div>
+      <ul className="pitch-legend" aria-label="Key">
+        <li><i className="pl-chip me" />{projected ? "Projected points" : "Points"}</li>
+        <li><i className="pl-chip shared" />In both teams, cancels out</li>
+        {!projected && <li><i className="pl-chip hollow" />Not played yet</li>}
+        <li><i className="pl-c">C</i><i className="pl-c vc">V</i>Captain, vice</li>
+        <li><i className="pl-inj"><InjuryIcon size={7} /></i>Doubt, tap for news</li>
+      </ul>
+    </div>
+  );
 }
