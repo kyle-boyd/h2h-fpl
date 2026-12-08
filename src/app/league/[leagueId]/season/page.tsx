@@ -5,6 +5,9 @@ import SavedEntryRedirect from "@/components/SavedEntryRedirect";
 import InfoTip from "@/components/InfoTip";
 import LinkRow from "@/components/LinkRow";
 import ThemeToggle from "@/components/ThemeToggle";
+import ErrorPanel from "@/components/ErrorPanel";
+import FirstLoadSkeleton from "@/components/FirstLoadSkeleton";
+import { Suspense } from "react";
 import { loadSeason, type SeasonRow } from "@/lib/season";
 import { ViewError } from "@/lib/matchup";
 import { viewHref } from "@/lib/urls";
@@ -19,10 +22,20 @@ const signed1 = (n: number) => (n > 0.05 ? `+${n.toFixed(1)}` : n < -0.05 ? `−
 const ordinal = (n: number) => `${n}${n % 10 === 1 && n !== 11 ? "st" : n % 10 === 2 && n !== 12 ? "nd" : n % 10 === 3 && n !== 13 ? "rd" : "th"}`;
 const RESULT_WORD = { W: "Won", D: "Drew", L: "Lost" } as const;
 
-export default async function SeasonPage({ params, searchParams }: { params: Params; searchParams: Search }) {
+/** Streams a skeleton at once, so a first visit is never a blank screen. */
+export default async function Page({ params, searchParams }: { params: Params; searchParams: Search }) {
+  const { leagueId: raw } = await params;
+  if (!/^\d+$/.test(raw)) notFound();
+  return (
+    <Suspense fallback={<FirstLoadSkeleton />}>
+      <SeasonPage params={params} searchParams={searchParams} />
+    </Suspense>
+  );
+}
+
+async function SeasonPage({ params, searchParams }: { params: Params; searchParams: Search }) {
   const { leagueId: raw } = await params;
   const sp = await searchParams;
-  if (!/^\d+$/.test(raw)) notFound();
   const leagueId = Number(raw);
   const entryRaw = typeof sp.entry === "string" && /^\d+$/.test(sp.entry) ? Number(sp.entry) : null;
 
@@ -30,9 +43,17 @@ export default async function SeasonPage({ params, searchParams }: { params: Par
   try {
     view = await loadSeason(leagueId);
   } catch (e) {
-    const msg = e instanceof ViewError ? e.message : "Something went wrong loading this page.";
     if (!(e instanceof ViewError)) console.error(e);
-    return <div className="error" role="alert"><strong>Could not load the season.</strong><p>{msg}</p></div>;
+    return (
+      <ErrorPanel
+        title={e instanceof ViewError && e.kind === "league" ? "League not found" : "Could not load the season"}
+        message={e instanceof ViewError ? e.message : "Something went wrong on our side. Trying again usually fixes it."}
+        kind={e instanceof ViewError ? e.kind : "unknown"}
+        leagueId={e instanceof ViewError && e.kind === "league" ? null : leagueId}
+        entry={entryRaw}
+        retryHref={`/league/${leagueId}/season${entryRaw ? `?entry=${entryRaw}` : ""}`}
+      />
+    );
   }
   const me = entryRaw !== null ? view.rows.find((r) => r.entryId === entryRaw) ?? null : null;
   const entry = me?.entryId ?? null;

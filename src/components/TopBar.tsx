@@ -3,10 +3,11 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, useTransition } from "react";
-import { seasonHref, viewHref, type ModeParam } from "@/lib/urls";
+import { LAST_LEAGUE_KEY, seasonHref, viewHref, writeStorage, type ModeParam } from "@/lib/urls";
 import LocalTime, { LONG } from "./LocalTime";
 import { announceNavigation } from "./NavPending";
 import GwPicker from "./GwPicker";
+import InfoTip from "./InfoTip";
 import ThemeToggle from "./ThemeToggle";
 
 interface Props {
@@ -24,6 +25,24 @@ interface Props {
 }
 
 const POLL_MS = 60_000;
+
+const PHASES = ["prep", "live", "review"] as const;
+const PHASE_LABEL = { prep: "Prep", live: "Live", review: "Review" } as const;
+
+/** Why a phase has nothing to show for this gameweek. Each week has one phase at a time, set by the clock. */
+function phaseReason(want: ModeParam, now: ModeParam, gw: number) {
+  if (want === "prep") return `Prep is for before the deadline, while picks are hidden. GW ${gw} ${now === "live" ? "has started" : "is finished"}.`;
+  if (want === "live") return now === "prep" ? `Live scores start once GW ${gw} kicks off.` : `GW ${gw} is finished, so nothing is live. Review covers the whole week.`;
+  return `The review opens once every GW ${gw} match is finished.`;
+}
+
+/** The gameweek where a phase applies right now, if any. */
+function phaseGw(want: ModeParam, events: Props["events"], now: number | null) {
+  if (now === null) return null;
+  if (want === "prep") return events.find((e) => Date.parse(e.deadline) > now)?.id ?? null;
+  if (want === "live") return events.find((e) => Date.parse(e.deadline) <= now && !e.finished)?.id ?? null;
+  return [...events].reverse().find((e) => e.finished)?.id ?? null;
+}
 const SHORT_TIME: Intl.DateTimeFormatOptions = { hour: "numeric", minute: "2-digit" };
 
 function useNow(intervalMs: number) {
@@ -50,6 +69,8 @@ export default function TopBar({ leagueId, leagueName, gw, events, mode, autoMod
   const now = useNow(1000);
   const [refreshing, startRefresh] = useTransition();
   const lastRefresh = useRef(0);
+  // This league loaded, so it is the one the start page offers next time.
+  useEffect(() => writeStorage(LAST_LEAGUE_KEY, String(leagueId)), [leagueId]);
 
   // Live polling: re-render from the server every minute while the tab is visible,
   // and straight away when the user comes back to a stale tab.
@@ -119,19 +140,23 @@ export default function TopBar({ leagueId, leagueName, gw, events, mode, autoMod
         )}
       </nav>
 
-      <nav className="seg" aria-label="Mode">
-        {(["prep", "live", "review"] as const).map((m) => (
-          <Link
-            key={m}
-            href={viewHref(leagueId, gw, { entry, me, mode: m === autoMode ? null : m })}
-            aria-current={m === mode ? "true" : undefined}
-            className={m === autoMode ? "auto" : undefined}
-            title={m === autoMode ? "Automatic mode for this gameweek" : undefined}
-          >
-            {m === "prep" ? "Prep" : m === "live" ? "Live" : "Review"}
-          </Link>
-        ))}
-      </nav>
+      <div className="seg phases" role="group" aria-label={`GW ${gw} is in ${PHASE_LABEL[mode]}`}>
+        {PHASES.map((m) =>
+          m === mode ? (
+            <span key={m} className={`phase-on${m === "live" ? " live" : ""}`} aria-current="step">{PHASE_LABEL[m]}</span>
+          ) : (
+            <InfoTip key={m} trigger={PHASE_LABEL[m]} triggerClass="phase-off" label={`${PHASE_LABEL[m]}: not available for GW ${gw}`} align="left">
+              {phaseReason(m, mode, gw)}
+              {(() => {
+                const to = phaseGw(m, events, now);
+                return to && to !== gw ? (
+                  <> <Link href={viewHref(leagueId, to, { entry, me })}>Go to GW {to}</Link></>
+                ) : null;
+              })()}
+            </InfoTip>
+          ),
+        )}
+      </div>
 
       <Link className="season-link" href={seasonHref(leagueId, me ?? entry)}>Season</Link>
 

@@ -99,7 +99,28 @@ export interface MatchupView {
   fetchedAt: string;
 }
 
-export class ViewError extends Error {}
+/** A problem to show the visitor in plain words. `kind` decides which ways out the error page offers. */
+export type ViewErrorKind = "league" | "gw" | "fpl" | "data";
+export class ViewError extends Error {
+  constructor(message: string, public kind: ViewErrorKind = "data") {
+    super(message);
+  }
+}
+
+/** Plain-words ViewError for a failed FPL call or unexpected FPL data. */
+export function fplViewError(e: unknown): ViewError | null {
+  if (e instanceof ViewError) return e;
+  if (e instanceof ParseError)
+    return new ViewError("FPL sent back data this app does not recognise. FPL may have changed something on their side, so this needs a fix here.", "data");
+  if (e instanceof FplError)
+    return new ViewError(
+      e.status === 429 || e.status === 403
+        ? "FPL is getting too many requests right now. Try again in a minute."
+        : "FPL is not responding right now. This usually lasts a few minutes, often while FPL updates scores. Try again shortly.",
+      "fpl",
+    );
+  return null;
+}
 
 export interface WhatIfPlayer {
   id: number;
@@ -287,6 +308,8 @@ function reviewCache(key: string, compute: () => Promise<ReviewOut>): Promise<Re
 }
 
 export async function loadMatchup(leagueId: number, gw: number, entryId: number | null): Promise<MatchupView> {
+  // Checked before asking FPL, which answers an impossible gameweek with an error that reads like an outage.
+  if (gw < 1 || gw > 38) throw new ViewError(`There is no gameweek ${gw}. A season has 38 gameweeks.`, "gw");
   try {
     const [boot, standingsRaw, matchesRaw, fixturesRaw] = await Promise.all([
       loadBootstrap(),
@@ -295,9 +318,10 @@ export async function loadMatchup(leagueId: number, gw: number, entryId: number 
       fplGet(`/fixtures/?event=${gw}`, TTL.fixtures),
     ]);
     mark("FPL basics");
-    if (!standingsRaw) throw new ViewError(`League ${leagueId} was not found, or it is not a head to head league.`);
+    if (!standingsRaw)
+      throw new ViewError(`There is no head to head league with ID ${leagueId}. Check the number in your league's address on the FPL site.`, "league");
     const event = boot.events.find((e) => e.id === gw);
-    if (!event) throw new ViewError(`Gameweek ${gw} does not exist this season.`);
+    if (!event) throw new ViewError(`There is no gameweek ${gw}. A season has ${boot.events.length} gameweeks.`, "gw");
 
     const standings = parseStandings(standingsRaw);
     const { matches, hasNext } = matchesRaw ? parseMatches(matchesRaw) : { matches: [], hasNext: false };
@@ -307,7 +331,7 @@ export async function loadMatchup(leagueId: number, gw: number, entryId: number 
     if (hasNext) notes.push("Only the first page of this gameweek's matches is shown.");
 
     const autoMode = modeFor(event);
-    const form = await loadForm(leagueId, gw, standings.startEvent, boot.events, standings.rows);
+    const { form, before } = await loadHistory(leagueId, gw, standings.startEvent, boot.events, standings.rows);
     mark("form");
     const base: MatchupView = {
       leagueId,
@@ -374,7 +398,7 @@ export async function loadMatchup(leagueId: number, gw: number, entryId: number 
     const projPlayers = model ? playerProjections(boot, model, fixtures, autoMode) : [];
     mark("projections");
 
-    const { table, tableIsLive } = liveTable(standings.rows, liveMatches, gw, standings.startEvent, autoMode);
+    const { table, tableIsLive } = liveTable(before, liveMatches, gw, standings.startEvent, autoMode);
     const withLive = { ...base, matches: liveMatches, table, tableIsLive };
 
     if (entryId === null) return { ...withLive, meMissing: "noEntry" };
@@ -493,7 +517,7 @@ export async function loadMatchup(leagueId: number, gw: number, entryId: number 
         players: projPlayers,
         me: meBase,
         them: themBase,
-        stakes: leagueStakes(standings.rows, entryId, theirs.id),
+        stakes: leagueStakes(before, entryId, theirs.id),
         windowGws: gws,
         minPlay: boot.minPlay,
       };
@@ -516,43 +540,65 @@ export async function loadMatchup(leagueId: number, gw: number, entryId: number 
       },
     };
   } catch (e) {
-    if (e instanceof ViewError) throw e;
-    if (e instanceof ParseError) {
-      console.error("[matchup] parse failure", e.message);
-      throw new ViewError(`FPL data came back in an unexpected shape (${e.message}). The API may have changed.`);
-    }
-    if (e instanceof FplError) {
-      console.error("[matchup] fpl failure", e.status, e.path);
-      throw new ViewError(
-        e.status === 429 || e.status === 403
-          ? "FPL is rate limiting requests right now. Try again in a minute."
-          : `Could not reach FPL (${e.message}).`,
-      );
-    }
-    throw e;
+    if (e instanceof ParseError) console.error("[matchup] parse failure", e.message);
+    if (e instanceof FplError) console.error("[matchup] fpl failure", e.status, e.path);
+    throw fplViewError(e) ?? e;
   }
 }
 
 /** Last 5 finished H2H gameweeks before `gw`, per team (oldest first). Finished weeks are cached a day. */
-async function loadForm(leagueId: number, gw: number, startEvent: number, events: GameEvent[], rows: StandingRow[]): Promise<FormRow[]> {
-  const gws = events.filter((e) => e.finished && e.id < gw && e.id >= startEvent).map((e) => e.id).slice(-5);
+/**
+ * Each team's last five results before this gameweek, and the table as it stood before it. FPL only publishes
+ * today's table, so for an older gameweek the table is rebuilt from the results of every week before it.
+ */
+async function loadHistory(
+  leagueId: number, gw: number, startEvent: number, events: GameEvent[], rows: StandingRow[],
+): Promise<{ form: FormRow[]; before: StandingRow[] }> {
+  const prior = events.filter((e) => e.finished && e.id < gw && e.id >= startEvent).map((e) => e.id);
+  // FPL's table already stands before this gameweek unless a team has played more weeks than that.
+  const rebuild = rows.some((r) => r.played > prior.length);
+  const gws = rebuild ? prior : prior.slice(-5);
   const weeks = await Promise.all(
     gws.map(async (k) => {
       const raw = await fplGet(`/leagues-h2h-matches/league/${leagueId}/?event=${k}`, TTL.picksFinished);
       return { gw: k, matches: raw ? parseMatches(raw).matches : [] };
     }),
   );
-  return rows.map((r) => {
-    const results: FormRow["results"] = [];
+  const resultsOf = (entryId: number) => {
+    const out: FormRow["results"] = [];
     for (const w of weeks) {
-      const m = w.matches.find((x) => x.entry1.id === r.entryId || x.entry2.id === r.entryId);
+      const m = w.matches.find((x) => x.entry1.id === entryId || x.entry2.id === entryId);
       if (!m) continue;
-      const [a, b] = m.entry1.id === r.entryId ? [m.entry1, m.entry2] : [m.entry2, m.entry1];
-      results.push({ gw: w.gw, result: a.points > b.points ? "W" : a.points < b.points ? "L" : "D", pf: a.points, pa: b.points, opp: b.name });
+      const [a, b] = m.entry1.id === entryId ? [m.entry1, m.entry2] : [m.entry2, m.entry1];
+      out.push({ gw: w.gw, result: a.points > b.points ? "W" : a.points < b.points ? "L" : "D", pf: a.points, pa: b.points, opp: b.name });
     }
+    return out;
+  };
+  const all = new Map(rows.map((r) => [r.entryId, resultsOf(r.entryId)]));
+  const form = rows.map((r) => {
+    const results = all.get(r.entryId)!.slice(-5);
     const avg = results.length ? Math.round(results.reduce((x, y) => x + y.pf, 0) / results.length) : 0;
     return { entryId: r.entryId, name: r.entryName, results, avg };
   });
+  if (!rebuild) return { form, before: rows };
+
+  const count = (rs: FormRow["results"], x: "W" | "D" | "L") => rs.filter((y) => y.result === x).length;
+  const rebuilt = rows.map((r) => {
+    const rs = all.get(r.entryId)!;
+    const won = count(rs, "W"), drawn = count(rs, "D"), lost = count(rs, "L");
+    return {
+      ...r, won, drawn, lost, played: rs.length,
+      points: won * 3 + drawn, pointsFor: rs.reduce((x, y) => x + y.pf, 0),
+    };
+  });
+  // FPL's order: league points, then points scored.
+  const sorted = rebuilt.sort((a, b) => b.points - a.points || b.pointsFor - a.pointsFor);
+  sorted.forEach((r, i) => {
+    const p = sorted[i - 1];
+    r.rank = p && p.points === r.points && p.pointsFor === r.pointsFor ? p.rank : i + 1;
+    r.lastRank = r.rank;
+  });
+  return { form, before: sorted };
 }
 
 function buildStillToPlay(
@@ -650,45 +696,62 @@ export async function currentGw(): Promise<number> {
   return next?.id ?? cur?.id ?? 1;
 }
 
-// Leagues and finished weeks this server has already warmed, so each is done once.
-const warmed = new Set<string>();
+// ---- Background warming ----
+// The simulations block this server while they run, so warming must never sit in front of a real visitor. One
+// queue for the whole server, one page at a time, each only once nobody has made a request for a moment. Pages most
+// likely to be opened next (the arrows' neighbouring weeks) go first; the rest of a finished week's league after.
 
-// The simulations block this server while they run, so background warming must never sit in front of a real
-// visitor: it does one page at a time, and waits while anyone has made a request in the last 1.5 seconds.
+type WarmJob = { key: string; leagueId: number; gw: number; entry: number; quietMs: number; prio: number };
+const queue: WarmJob[] = [];
+const known = new Set<string>(); // queued or done, so nothing is worked out twice
+let worker: Promise<void> | null = null;
+let seq = 0;
 let lastVisit = 0;
+
 /** Call at the start of every real page request. */
 export function noteVisit() {
   lastVisit = Date.now();
 }
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
-async function whenQuiet(deadline: number, quietMs: number): Promise<boolean> {
-  while (Date.now() - lastVisit < quietMs) {
-    if (Date.now() > deadline) return false;
-    await sleep(250);
-  }
-  return true;
-}
 
 /**
- * Work out every team's review for a finished week ahead of time, one after another, so switching matchups finds
- * it ready. Meant to run after a page has been sent (next/server's after()), never while someone waits.
+ * Queue pages to work out in the background. `next`: the most likely next clicks (short quiet wait, first in line);
+ * otherwise the rest of a league (longer quiet wait). Returns the queue's worker, for after() to wait on.
  */
-/**
- * `quietMs`: how long since the last visit before starting each page. Short for the arrows' neighbouring weeks (one
- * page, wanted within a second), longer for the rest of the league.
- */
-export async function warmReviews(leagueId: number, gw: number, entryIds: number[], scope = "all", quietMs = 1500): Promise<void> {
-  const key = `${leagueId}:${gw}:${scope}`;
-  if (warmed.has(key)) return;
-  warmed.add(key);
-  if (warmed.size > 200) warmed.delete(warmed.values().next().value!);
-  const deadline = Date.now() + 45_000; // within the page's maxDuration
-  for (const id of entryIds) {
-    if (!(await whenQuiet(deadline, quietMs))) { warmed.delete(key); return; } // too busy: let a later page try again
-    try {
-      await loadMatchup(leagueId, gw, id);
-    } catch (e) {
-      console.warn("[warm] review failed", leagueId, gw, id, e);
-    }
+export function warmPages(leagueId: number, gw: number, entries: number[], next: boolean): Promise<void> {
+  for (const entry of entries) {
+    const key = `${leagueId}:${gw}:${entry}`;
+    if (known.has(key)) continue;
+    known.add(key);
+    if (known.size > 2000) known.delete(known.values().next().value!);
+    // "Next" pages: newest first, as the visitor has moved on from older ones. The rest: in order, after them.
+    seq++;
+    queue.push({ key, leagueId, gw, entry, quietMs: next ? 400 : 1500, prio: next ? -seq : 1e9 + seq });
   }
+  queue.sort((x, y) => x.prio - y.prio);
+  if (queue.length > 60) queue.splice(60).forEach((j) => known.delete(j.key));
+  worker ??= (async () => {
+    const deadline = Date.now() + 45_000; // within the page's maxDuration
+    try {
+      while (queue.length) {
+        const job = queue[0];
+        while (Date.now() - lastVisit < job.quietMs) {
+          if (Date.now() > deadline) return;
+          await sleep(100);
+        }
+        // The queue may have changed while waiting: take whatever is first now.
+        const run = queue.shift()!;
+        try {
+          await loadMatchup(run.leagueId, run.gw, run.entry);
+        } catch (e) {
+          console.warn("[warm] failed", run.key, e);
+        }
+      }
+    } finally {
+      // Anything left goes back to "not known", so a later page can queue it again.
+      for (const j of queue.splice(0)) known.delete(j.key);
+      worker = null;
+    }
+  })();
+  return worker;
 }

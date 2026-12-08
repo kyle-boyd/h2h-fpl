@@ -1,7 +1,7 @@
 import "server-only";
-import { FplError, fplGet, TTL } from "./fpl/client";
-import { ParseError, parseMatches, parseStandings, type H2HMatch } from "./fpl/parse";
-import { loadBootstrap, ViewError } from "./matchup";
+import { fplGet, TTL } from "./fpl/client";
+import { parseMatches, parseStandings, type H2HMatch } from "./fpl/parse";
+import { fplViewError, loadBootstrap, ViewError } from "./matchup";
 
 export type Result = "W" | "D" | "L";
 
@@ -56,7 +56,8 @@ const res = (a: number, b: number): Result => (a > b ? "W" : a < b ? "L" : "D");
 export async function loadSeason(leagueId: number): Promise<SeasonView> {
   try {
     const [boot, standingsRaw] = await Promise.all([loadBootstrap(), fplGet(`/leagues-h2h/${leagueId}/standings/`, TTL.league)]);
-    if (!standingsRaw) throw new ViewError(`League ${leagueId} was not found, or it is not a head to head league.`);
+    if (!standingsRaw)
+      throw new ViewError(`There is no head to head league with ID ${leagueId}. Check the number in your league's address on the FPL site.`, "league");
     const st = parseStandings(standingsRaw);
     const finished = boot.events.filter((e) => e.finished && e.id >= st.startEvent).map((e) => e.id);
     const cur = boot.events.find((e) => e.isCurrent);
@@ -134,10 +135,6 @@ export async function loadSeason(leagueId: number): Promise<SeasonView> {
       warnings,
     };
   } catch (e) {
-    if (e instanceof ViewError) throw e;
-    if (e instanceof ParseError) throw new ViewError(`FPL data came back in an unexpected shape (${e.message}).`);
-    if (e instanceof FplError)
-      throw new ViewError(e.status === 429 || e.status === 403 ? "FPL is rate limiting requests right now. Try again in a minute." : `Could not reach FPL (${e.message}).`);
-    throw e;
+    throw fplViewError(e) ?? e;
   }
 }

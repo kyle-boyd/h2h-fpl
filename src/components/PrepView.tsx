@@ -21,7 +21,7 @@ const signed = (n: number) => (n > 0 ? `+${n.toFixed(1)}` : n < 0 ? `−${Math.a
 function fixtureText(p: PlayerProj) {
   if (p.fixtures.length === 0) return "No game this week";
   return p.fixtures
-    .map((f) => `${f.opp} (${f.home ? "H" : "A"})${f.difficulty >= 4 ? " · tough" : f.difficulty <= 2 ? " · easy" : ""}`)
+    .map((f) => `${f.opp} (${f.home ? "H" : "A"}) · ${f.difficulty >= 4 ? "tough" : f.difficulty <= 2 ? "easy" : "medium"}`)
     .join(", ");
 }
 function flag(p: PlayerProj) {
@@ -38,6 +38,22 @@ function Avail({ p }: { p: PlayerProj }) {
       {p.news || `${pct}% chance of playing`}
     </TipBadge>
   );
+}
+
+/**
+ * Why FPL would refuse this transfer, or null if it is allowed: over budget (when the bank is known) or a 4th
+ * player from one club. A plan FPL would refuse is never simulated.
+ */
+function transferBlock(prep: PrepData, players: Map<number, PlayerProj>, outId: number, inId: number): string | null {
+  const out = players.get(outId), inn = players.get(inId);
+  if (!out || !inn || !prep.me) return "Player not found";
+  if (prep.me.bank !== null) {
+    const short = inn.cost - (prep.me.bank + out.cost);
+    if (short > 0) return `needs ${money(short)} more`;
+  }
+  const sameClub = prep.me.base.filter((b) => b.playerId !== outId && players.get(b.playerId)?.teamShort === inn.teamShort).length;
+  if (sameClub >= 3) return `already 3 from ${inn.teamShort}`;
+  return null;
 }
 
 interface Plan {
@@ -128,10 +144,12 @@ export default function PrepView({
     writeStorage(storageKey, JSON.stringify(p));
   };
 
-  const transferKey = plan.out && plan.in ? `${plan.out}>${plan.in}` : "";
+  // A saved transfer can become impossible (prices change), so only a legal one is ever applied.
+  const legalTransfer = plan.out && plan.in && !transferBlock(prep, players, plan.out, plan.in) ? { out: plan.out, in: plan.in } : null;
+  const transferKey = legalTransfer ? `${legalTransfer.out}>${legalTransfer.in}` : "";
   const sims = useMemo(() => {
     if (!prep.me || !prep.them) return null;
-    const tr = plan.out && plan.in ? { out: plan.out, in: plan.in } : null;
+    const tr = legalTransfer;
     const mine = projectTeam(prep.me.base, players, prep.minPlay, { captainId: plan.captainId, transfer: tr });
     const base = projectTeam(prep.me.base, players, prep.minPlay);
     const theirs = projectTeam(prep.them.base, players, prep.minPlay);
@@ -153,7 +171,8 @@ export default function PrepView({
     );
   }
 
-  const transfer = plan.out && plan.in ? { out: plan.out, in: plan.in } : null;
+  const transfer = legalTransfer;
+  const staleBlock = plan.out && plan.in ? transferBlock(prep, players, plan.out, plan.in) : null;
   const baseline = projectTeam(prep.me.base, players, prep.minPlay);
   const me = projectTeam(prep.me.base, players, prep.minPlay, { captainId: plan.captainId, transfer });
   const them = projectTeam(prep.them.base, players, prep.minPlay);
@@ -164,19 +183,25 @@ export default function PrepView({
 
   const squadIds = new Set(me.rows.map((r) => r.player.id));
   const outPlayer = plan.out ? players.get(plan.out) : undefined;
-  const inPlayer = plan.in ? players.get(plan.in) : undefined;
+  const inPlayer = legalTransfer ? players.get(legalTransfer.in) : undefined;
   const bankAfter =
     prep.me.bank !== null && outPlayer && inPlayer ? prep.me.bank + outPlayer.cost - inPlayer.cost : prep.me.bank;
-  const teamCount = (teamShort: string) =>
-    me.rows.filter((r) => r.player.teamShort === teamShort && !(plan.out && r.player.id === plan.in)).length;
-
-  const candidates = outPlayer
+  // Transfers FPL would refuse stay in the list, greyed out with the reason, but cannot be picked.
+  const matching = outPlayer
     ? prep.players
-        .filter((p) => p.position === outPlayer.position && !squadIds.has(p.id))
+        .filter((p) => p.position === outPlayer.position && !squadIds.has(p.id) && p.id !== plan.in)
+        .concat(inPlayer ? [inPlayer] : [])
         .filter((p) => !query || p.name.toLowerCase().includes(query.toLowerCase()) || p.teamShort.toLowerCase() === query.toLowerCase())
         .sort((a, b) => b.proj - a.proj)
-        .slice(0, 12)
     : [];
+  const blocks = new Map(outPlayer ? matching.map((p) => [p.id, transferBlock(prep, players, outPlayer.id, p.id)]) : []);
+  const allowed = matching.filter((p) => !blocks.get(p.id));
+  // The 12 best allowed players, plus up to 10 better-projected ones that are not allowed, in projection order.
+  const floor = allowed.length ? allowed[Math.min(11, allowed.length - 1)].proj : -Infinity;
+  const blockedShown = new Set(matching.filter((p) => blocks.get(p.id) && p.proj >= floor).slice(0, 10).map((p) => p.id));
+  const shownAllowed = new Set(allowed.slice(0, 12).map((p) => p.id));
+  const candidates = matching.filter((p) => shownAllowed.has(p.id) || blockedShown.has(p.id));
+  const blockedTotal = matching.length - allowed.length;
 
 
   const xiOptions = me.rows.filter((r) => r.counts);
@@ -280,20 +305,23 @@ export default function PrepView({
               />
               <ul className="cand">
                 {candidates.map((p) => {
-                  const over = prep.me!.bank !== null ? p.cost - (prep.me!.bank + outPlayer.cost) : 0;
-                  const three = teamCount(p.teamShort) >= 3 && outPlayer.teamShort !== p.teamShort;
+                  const why = blocks.get(p.id);
                   return (
                     <li key={p.id}>
                       <button
                         type="button"
                         aria-pressed={plan.in === p.id}
+                        disabled={!!why}
+                        className={why ? "blocked" : undefined}
                         onClick={() => save({ ...plan, in: p.id })}
                       >
                         <span>
                           <strong>{p.name}</strong> <span className="muted small">{p.teamShort} · {fixtureText(p)}</span>
-                          {flag(p) && <span className="warn small"> · {flag(p)}</span>}
-                          {over > 0 && <span className="warn small"> · {money(over)} over budget</span>}
-                          {three && <span className="warn small"> · would be 4th from {p.teamShort}</span>}
+                          {why ? (
+                            <span className="cand-why small"> · Can&rsquo;t pick: {why}</span>
+                          ) : (
+                            flag(p) && <span className="warn small"> · {flag(p)}</span>
+                          )}
                         </span>
                         <span className="num">
                           {money(p.cost)} · <strong>{p.proj.toFixed(1)}</strong> ({signed(p.proj - outPlayer.proj)})
@@ -303,9 +331,25 @@ export default function PrepView({
                   );
                 })}
               </ul>
+              {matching.length === 0 ? (
+                <p className="small muted">
+                  {query ? `No ${POS[outPlayer.position]} matches "${query}".` : `No other ${POS[outPlayer.position]} to pick.`}
+                </p>
+              ) : allowed.length === 0 ? (
+                <p className="small muted">
+                  {query ? `No ${POS[outPlayer.position]} matching "${query}"` : `No ${POS[outPlayer.position]}`} fits your budget
+                  and the 3-per-club rule{blockedTotal > candidates.length ? `; the best ${candidates.length} are shown greyed out` : ""}.
+                </p>
+              ) : null}
             </div>
           )}
 
+          {staleBlock && (
+            <p className="notice small" role="status">
+              Your saved transfer ({players.get(plan.out!)?.name} out, {players.get(plan.in!)?.name} in) is not possible now: {staleBlock}.
+              It is left out of the numbers below. Pick another player, or reset the plan.
+            </p>
+          )}
           <ul className="facts" style={{ marginTop: 12 }}>
             <li>
               <span>
@@ -341,7 +385,17 @@ export default function PrepView({
         )}
 
         <section className="panel" aria-label="Likely teams">
-          <h2><span>Likely teams, projected</span><TeamViewToggle /></h2>
+          <h2>
+            <span>
+              Likely teams, projected
+              <InfoTip label="About these numbers" align="left">
+                Each number is the player&rsquo;s projected points this gameweek, captain included. Easy, medium or tough is
+                FPL&rsquo;s fixture difficulty (1&ndash;2, 3, 4&ndash;5 out of 5). Form is FPL&rsquo;s average points per match over
+                the last 30 days.
+              </InfoTip>
+            </span>
+            <TeamViewToggle />
+          </h2>
           <div className="groups tv-list">
             {([["me", g.onlyMine, (s: (typeof g.shared)[number]) => s.mine], ["them", g.onlyTheirs, (s: (typeof g.shared)[number]) => s.theirs]] as const).map(
               ([w, only, pick]) => (
@@ -366,7 +420,7 @@ export default function PrepView({
               ),
             )}
           </div>
-          <PitchPair>
+          <PitchPair projected>
             {([["me", me], ["them", themBase]] as const).map(([w, t]) => (
               <Pitch
                 key={w}

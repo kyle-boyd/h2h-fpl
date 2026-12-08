@@ -7,8 +7,11 @@ import { LeagueColumn, SwitchTeamLink } from "@/components/SideColumns";
 import PrepView from "@/components/PrepView";
 import ReviewSummary from "@/components/ReviewSummary";
 import TopBar from "@/components/TopBar";
+import ErrorPanel from "@/components/ErrorPanel";
+import FirstLoadSkeleton from "@/components/FirstLoadSkeleton";
+import { Suspense } from "react";
 import { WhatIfProvider, WhatIfSummary } from "@/components/WhatIf";
-import { loadMatchup, noteVisit, ViewError, warmReviews, type MatchupView } from "@/lib/matchup";
+import { loadMatchup, noteVisit, ViewError, warmPages, type MatchupView } from "@/lib/matchup";
 import { after } from "next/server";
 import { matchupHref, viewHref, type ModeParam } from "@/lib/urls";
 import MatchupSelect from "@/components/MatchupSelect";
@@ -31,12 +34,25 @@ export async function generateMetadata({ params }: { params: Params }): Promise<
   return { title: `GW ${gw} · H2H Matchup` };
 }
 
+/**
+ * The page shell streams at once with a skeleton, so a first visit never shows a blank screen while the matchup
+ * is worked out. (Moving between pages inside the app keeps the old page and shows NavPending's skeleton instead.)
+ */
 export default async function Page({ params, searchParams }: { params: Params; searchParams: Search }) {
   const { leagueId: lRaw, gw: gwRaw } = await params;
+  if (!posInt(lRaw) || !posInt(gwRaw)) notFound();
+  return (
+    <Suspense fallback={<FirstLoadSkeleton />}>
+      <MatchupPage params={params} searchParams={searchParams} />
+    </Suspense>
+  );
+}
+
+async function MatchupPage({ params, searchParams }: { params: Params; searchParams: Search }) {
+  const { leagueId: lRaw, gw: gwRaw } = await params;
   const sp = await searchParams;
-  const leagueId = posInt(lRaw);
-  const gw = posInt(gwRaw);
-  if (!leagueId || !gw) notFound();
+  const leagueId = posInt(lRaw)!;
+  const gw = posInt(gwRaw)!;
   const entry = posInt(one(sp.entry));
   const modeParam = one(sp.mode);
   const forcePick = one(sp.pick) === "1";
@@ -47,9 +63,18 @@ export default async function Page({ params, searchParams }: { params: Params; s
   try {
     [view, timing] = await withTiming(() => loadMatchup(leagueId, gw, entry));
   } catch (e) {
-    const msg = e instanceof ViewError ? e.message : "Something went wrong loading this page.";
     if (!(e instanceof ViewError)) console.error(e);
-    return <div className="error" role="alert"><strong>Could not load this matchup.</strong><p>{msg}</p></div>;
+    const qs = new URLSearchParams(Object.entries(sp).flatMap(([k, v]) => (typeof v === "string" ? [[k, v]] : [])));
+    return (
+      <ErrorPanel
+        title={e instanceof ViewError && e.kind === "gw" ? "That gameweek does not exist" : e instanceof ViewError && e.kind === "league" ? "League not found" : "Could not load this matchup"}
+        message={e instanceof ViewError ? e.message : "Something went wrong on our side. Trying again usually fixes it."}
+        kind={e instanceof ViewError ? e.kind : "unknown"}
+        leagueId={e instanceof ViewError && e.kind === "league" ? null : leagueId}
+        entry={entry}
+        retryHref={`/league/${leagueId}/gw/${gw}${qs.size ? `?${qs}` : ""}`}
+      />
+    );
   }
 
   // Once this page is sent, work out the pages most likely to be opened next, so they are ready when clicked:
@@ -64,21 +89,22 @@ export default async function Page({ params, searchParams }: { params: Params; s
     // The opponent first among the others: the most likely next click.
     const opp = view.matchup?.them.entryId;
     if (opp) others.sort((a, b) => Number(b === opp) - Number(a === opp));
-    after(async () => {
-      for (const g of neighbours) await warmReviews(leagueId, g, [entry], `${entry}`, 400);
-      if (others.length) await warmReviews(leagueId, gw, others);
-    });
+    // Queued newest-first, so the previous week (the usual click) is queued last and so runs first.
+    for (const g of [...neighbours].reverse()) warmPages(leagueId, g, [entry], true);
+    const done = warmPages(leagueId, gw, others, false);
+    after(() => done);
   }
 
-  const mode: ModeParam =
-    modeParam === "prep" || modeParam === "live" || modeParam === "review" ? modeParam : view.autoMode;
-  const explicitMode = mode !== view.autoMode ? mode : null;
+  // Each gameweek has one mode, set by the clock: the data for the others is never worked out. An old link asking
+  // for another mode goes to the plain address.
+  const mode: ModeParam = view.autoMode;
 
   // ?me= is the viewer's own team when they open a matchup they are not in.
   const meRaw = posInt(one(sp.me));
   const viewer = meRaw && meRaw !== entry && view.standings.some((r) => r.entryId === meRaw) ? meRaw : null;
   // Their own match, opened from the opponent's side: show it the normal way round.
-  if (viewer && view.matchup?.them.entryId === viewer) redirect(viewHref(leagueId, gw, { entry: viewer, mode: explicitMode }));
+  if (viewer && view.matchup?.them.entryId === viewer) redirect(viewHref(leagueId, gw, { entry: viewer }));
+  if (modeParam !== undefined) redirect(viewHref(leagueId, gw, { entry, me: viewer }));
   const spectating = viewer !== null && !view.meMissing && !forcePick;
   if (spectating && view.matchup) view.voice = spectatorVoice(view.matchup.me, view.matchup.them);
 
@@ -104,7 +130,7 @@ export default async function Page({ params, searchParams }: { params: Params; s
         <EntryPicker
           leagueId={leagueId}
           gw={gw}
-          mode={modeParam === mode && mode !== view.autoMode ? mode : null}
+          mode={null}
           teams={view.standings}
           forcePick={forcePick || view.meMissing === "notInLeague"}
           message={view.meMissing === "notInLeague" ? `Team ${entry} is not in ${view.leagueName}. Pick a team from this league.` : undefined}
@@ -118,7 +144,7 @@ export default async function Page({ params, searchParams }: { params: Params; s
   const started = view.autoMode !== "prep";
   // Each option reads the way its page does: the team on the left first. Your own match goes first in the list.
   const options = view.matches.map((mt) => {
-    const { hasViewer, href } = matchupHref(leagueId, gw, mt, me, explicitMode);
+    const { hasViewer, href } = matchupHref(leagueId, gw, mt, me, null);
     const shown = mt.entry1.id === entry || mt.entry2.id === entry;
     const left = shown ? entry : hasViewer ? me : mt.entry1.id;
     const flip = mt.entry2.id === left;
@@ -141,7 +167,7 @@ export default async function Page({ params, searchParams }: { params: Params; s
           )}
           <span className="phone-only mx-wrap"><MatchupSelect options={options} /></span>
           {spectating && (
-            <Link href={viewHref(leagueId, gw, { entry: viewer, mode: explicitMode })}>
+            <Link href={viewHref(leagueId, gw, { entry: viewer })}>
               ← <span className="desktop-only">Back to </span>my match
             </Link>
           )}
@@ -149,7 +175,7 @@ export default async function Page({ params, searchParams }: { params: Params; s
       </div>
       <main className="grid">
         <aside className="col-left">
-          <LeagueColumn view={view} entry={entry} viewer={spectating ? viewer : entry} mode={explicitMode} />
+          <LeagueColumn view={view} entry={entry} viewer={spectating ? viewer : entry} />
         </aside>
 
         {mode === "prep" && view.prep && m ? (
@@ -168,14 +194,10 @@ export default async function Page({ params, searchParams }: { params: Params; s
         <div className="col-middle">
           {view.notes.map((n) => <p key={n} className="notice">{n}</p>)}
 
-          {mode === "prep" && view.prep && m ? null : mode === "prep" ? (
+          {mode === "prep" ? (
             <section className="panel">
               <h2>Prep</h2>
-              <p className="muted">
-                {view.autoMode === "prep"
-                  ? "No matchup found to prepare for."
-                  : "Prep is only available before the deadline, when picks are still hidden. Switch to Live or Review."}
-              </p>
+              <p className="muted">No matchup found to prepare for.</p>
             </section>
           ) : hasPicks ? (
             <>
@@ -183,23 +205,16 @@ export default async function Page({ params, searchParams }: { params: Params; s
             </>
           ) : (
             <section className="panel">
-              <p className="muted">
-                {view.autoMode === "prep"
-                  ? "Picks for this gameweek are not public until the deadline passes."
-                  : "No picks to show for this matchup."}
-              </p>
+              <p className="muted">No picks to show for this matchup.</p>
             </section>
           )}
           {!spectating && <SwitchTeamLink view={view} />}
         </div>
 
         <aside className="col-right">
-          {mode === "review" && !view.event.finished && (
-            <section className="panel"><h2>Review</h2><p className="muted small">The review appears once every match in this gameweek is finished.</p></section>
-          )}
           {mode !== "prep" && hasPicks && (
             <>
-              {mode === "review" && view.event.finished && <ReviewSummary view={view} />}
+              {mode === "review" && <ReviewSummary view={view} />}
               {mode === "live" && view.whatIf && <WhatIfSummary />}
             </>
           )}

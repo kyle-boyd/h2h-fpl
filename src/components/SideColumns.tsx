@@ -26,12 +26,15 @@ export function LeagueColumn({ view, entry, viewer = entry, mode = null }: { vie
       <section className="panel" aria-label="League table">
         <h2>
           <span>
-            {view.tableIsLive ? (live ? "Live table" : "Table incl. this week") : "Table"}
+            {view.tableIsLive ? (live ? "Live table" : `Table after GW ${view.gw}`) : `Table before GW ${view.gw}`}
             <InfoTip label="About this table" align="left">
               {view.tableIsLive
-                ? `Includes GW ${view.gw} results${live ? " as they stand now" : ""}. ▲▼ = change vs FPL's saved table.`
-                : view.autoMode === "review" ? "FPL's current table (not as it stood in this gameweek)." : "FPL's current table."}{" "}
-              Tap a team to open its matchup; hover a team for W-D-L and points scored.
+                ? live
+                  ? `Includes GW ${view.gw} results as they stand now. ▲▼ = places moved this week.`
+                  : `The table as it stood once GW ${view.gw} finished. ▲▼ = places moved that week.`
+                : `The table going into GW ${view.gw}.`}{" "}
+              Under each team: places moved, won-drawn-lost, and points scored (the tiebreak). Form = recent results before
+              this gameweek, oldest first. Tap a team to open its matchup.
             </InfoTip>
           </span>
         </h2>
@@ -54,15 +57,17 @@ export function LeagueColumn({ view, entry, viewer = entry, mode = null }: { vie
               return (
                 <LinkRow key={r.entryId} href={teamHref(r.entryId)} className={r.entryId === entry ? "me" : r.entryId === themId ? "them" : undefined}>
                   <td className="num">{r.liveRank}</td>
-                  <td className="name" title={`${r.entryName} · ${r.playerName} · ${w}-${d}-${l} · ${r.livePointsFor} points scored`}>
-                    <Link className="row-link" href={teamHref(r.entryId)}>
-                    {move !== 0 && (
-                      <span className={move > 0 ? "up" : "down"} aria-label={move > 0 ? `up ${move}` : `down ${-move}`}>
-                        {move > 0 ? "▲" : "▼"}{" "}
-                      </span>
-                    )}
-                    {r.entryName}
-                    </Link>
+                  <td className="name" title={`${r.entryName} · ${r.playerName}`}>
+                    <Link className="row-link tm-name" href={teamHref(r.entryId)}>{r.entryName}</Link>
+                    <span className="tm-sub">
+                      {move !== 0 && r.played > 0 && (
+                        <span className={move > 0 ? "up" : "down"} aria-label={move > 0 ? `up ${move}` : `down ${-move}`}>
+                          {move > 0 ? "▲" : "▼"}{Math.abs(move)}
+                        </span>
+                      )}
+                      <span aria-label={`${w} won, ${d} drawn, ${l} lost`}>{w}-{d}-{l}</span>
+                      <span>{r.livePointsFor} pts</span>
+                    </span>
                     {!v.spectator && r.entryId === entry && <span className="sr-only"> (you)</span>}
                     {!v.spectator && r.entryId === themId && <span className="sr-only"> (opponent)</span>}
                   </td>
@@ -99,16 +104,14 @@ export function LeagueColumn({ view, entry, viewer = entry, mode = null }: { vie
             const { hasViewer, href } = matchupHref(view.leagueId, view.gw, mt, viewer ?? null, mode);
             return (
               <li key={mt.id} className={mine ? "mine" : undefined}>
-                <Link className="fx-row" href={href} aria-current={mine ? "page" : undefined} aria-label={`${mt.entry1.name} v ${mt.entry2.name}${hasViewer ? " (your match)" : ""}`}>
-                <span className={`l${w1 ? " won" : ""}`} title={mt.entry1.player}>
-                  {mt.entry1.name}
-                  {live && <span className="left">{mt.toPlay1} left</span>}
-                </span>
-                <span className="s num">{started ? `${mt.live1} - ${mt.live2}` : "v"}</span>
-                <span className={`r${w2 ? " won" : ""}`} title={mt.entry2.player}>
-                  {mt.entry2.name}
-                  {live && <span className="left">{mt.toPlay2} left</span>}
-                </span>
+                <Link className="fx-row" href={href} aria-current={mine ? "page" : undefined} aria-label={`${mt.entry1.name}${started ? ` ${mt.live1}` : ""} v ${mt.entry2.name}${started ? ` ${mt.live2}` : ""}${hasViewer ? " (your match)" : ""}`}>
+                  {([[mt.entry1, mt.live1, mt.toPlay1, w1], [mt.entry2, mt.live2, mt.toPlay2, w2]] as const).map(([e, pts, left, won], i) => (
+                    <span key={i} className={`fx-side${won ? " won" : ""}`} aria-hidden="true">
+                      <span className="fx-team" title={`${e.name} · ${e.player}`}>{e.name}</span>
+                      {live && <span className="left">{left} left</span>}
+                      <span className="fx-pts num">{started ? pts : ""}</span>
+                    </span>
+                  ))}
                 </Link>
               </li>
             );
