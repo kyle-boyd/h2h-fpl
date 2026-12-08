@@ -208,6 +208,9 @@ button, select, input { font: inherit; color: inherit; }
   grid-template-columns: minmax(260px, 290px) minmax(0, 1fr) minmax(280px, 340px);
   max-width: 1600px; margin: 0 auto;
 }
+@media (min-width: 1280px) and (max-width: 1439px) {
+  .grid { grid-template-columns: 320px minmax(0, 1fr) 320px; }
+}
 @media (min-width: 1440px) {
   .grid { grid-template-columns: 360px minmax(0, 1fr) 360px; max-width: 1840px; }
   .spectate-wrap { max-width: 1840px; }
@@ -233,7 +236,7 @@ button, select, input { font: inherit; color: inherit; }
 .vs-side.them .tag { align-self: flex-end; }
 .tag.me { background: var(--me); color: var(--on-me); }
 .tag.them { background: var(--them); color: var(--on-them); }
-.vs-name { font: 700 22px/1.15 var(--font-display), sans-serif; letter-spacing: -0.01em; margin-top: 4px; overflow-wrap: anywhere; max-width: 100%; }
+.vs-name { font: 700 22px/1.15 var(--font-display), sans-serif; letter-spacing: -0.01em; margin-top: 4px; text-wrap: balance; overflow-wrap: break-word; max-width: 100%; }
 .vs-sub { color: var(--muted); font-size: 13px; }
 .vs-sub strong { color: var(--ink); font-weight: 600; }
 .vs-cap { display: block; margin-top: 2px; }
@@ -392,19 +395,16 @@ details.explain ul { margin: 4px 0 0; padding-left: 16px; font-size: 12px; color
 
 /* ---------- league column ---------- */
 table.tbl { width: 100%; border-collapse: collapse; table-layout: fixed; }
-.tbl col.c-rank { width: 24px; } .tbl col.c-form { width: 90px; } .tbl col.c-pts { width: 30px; } .tbl col.c-wdl { width: 0; }
-/* Hidden by size, not display: a hidden cell would shift the columns after it. */
-.tbl .wdl { padding: 0; overflow: hidden; font-size: 0; color: var(--muted); }
-.col-left { container-type: inline-size; }
-@container (min-width: 340px) {
-  .tbl col.c-wdl { width: 60px; }
-  .tbl .wdl { padding: 6px 4px; font-size: 12px; }
-}
+.tbl col.c-rank { width: 24px; } .tbl col.c-form { width: 82px; } .tbl col.c-pts { width: 30px; }
 .tbl th, .tbl td { white-space: nowrap; padding: 6px 4px; text-align: right; border-bottom: 1px solid var(--line); }
 .tbl th { font-weight: 500; color: var(--muted); font-size: 12px; }
 .tbl td.name, .tbl th.name { text-align: left; }
-.tbl td.name { white-space: normal; overflow-wrap: anywhere; line-height: 1.25; }
-.tbl td.name .up, .tbl td.name .down { margin-right: 4px; font-size: 10px; }
+/* Team name on one line (cut off only if very long; the full name is on hover), record underneath. */
+.tbl td.name { overflow: hidden; padding-top: 5px; padding-bottom: 5px; }
+.tbl .tm-name { display: block; overflow: hidden; text-overflow: ellipsis; line-height: 1.3; }
+.tbl .tm-sub { display: flex; gap: 6px; font-size: 11px; line-height: 1.3; color: var(--faint); font-variant-numeric: tabular-nums; }
+.tbl tr.me .tm-sub, .tbl tr.them .tm-sub { color: var(--muted); }
+.tbl .tm-sub .up, .tbl .tm-sub .down { font-size: 11px; font-weight: 600; }
 .tbl td.form { text-align: left; }
 .tbl .row-link { text-decoration: none; color: inherit; }
 .tbl tr.link-row { cursor: pointer; }
@@ -417,7 +417,7 @@ table.tbl { width: 100%; border-collapse: collapse; table-layout: fixed; }
 .tbl td.pts { font: 700 14px var(--font-display), sans-serif; }
 .fixture-list { list-style: none; margin: 0; padding: 0; }
 .fixture-list li { border-bottom: 1px solid var(--line); font-size: 13px; color: var(--muted); }
-.fixture-list .fx-row { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); gap: 8px; padding: 7px 4px; margin: 0 -4px; align-items: center; color: inherit; text-decoration: none; border-radius: 6px; }
+.fixture-list .fx-row { display: grid; gap: 2px; padding: 7px 6px; margin: 0 -6px; color: inherit; text-decoration: none; border-radius: 6px; }
 .fixture-list .fx-row:hover { background: var(--panel-2); }
 
 /* Looking at a matchup you are not in */
@@ -442,10 +442,12 @@ table.tbl { width: 100%; border-collapse: collapse; table-layout: fixed; }
 .fixture-list .fx-row:focus-visible { outline: 2px solid var(--me); outline-offset: -2px; }
 .fixture-list li:last-child { border-bottom: 0; }
 .fixture-list li.mine { color: var(--ink); font-weight: 600; }
-.fixture-list .l { text-align: right; overflow-wrap: anywhere; line-height: 1.25; }
-.fixture-list .r { overflow-wrap: anywhere; line-height: 1.25; }
-.fixture-list .s { min-width: 58px; text-align: center; font: 700 15px var(--font-score), sans-serif; color: var(--ink); letter-spacing: 0.02em; }
-.fixture-list .left { display: block; font-size: 11px; font-weight: 400; color: var(--faint); }
+/* Scoreboard: one team per line, score on the right. */
+.fixture-list .fx-side { display: flex; align-items: baseline; gap: 6px; line-height: 1.35; }
+.fixture-list .fx-team { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fixture-list .fx-pts { flex: none; min-width: 24px; text-align: right; font: 700 15px var(--font-score), sans-serif; color: var(--muted); letter-spacing: 0.02em; }
+.fixture-list .fx-side.won .fx-pts { color: var(--ink); }
+.fixture-list .left { flex: none; font-size: 11px; font-weight: 400; color: var(--faint); }
 .won { font-weight: 700; color: var(--ink); }
 .up { color: var(--good); font-size: 10px; }
 .down { color: var(--bad); font-size: 10px; }
@@ -747,3 +749,10 @@ body[data-nav-pending] > main.grid { display: none !important; }
 .seg.phases .itip-pop { padding: 8px 10px; font-weight: 400; color: var(--panel); background: var(--ink); text-align: left; min-width: 0; border-radius: 8px; }
 .seg.phases .itip-pop a { padding: 0; min-width: 0; color: inherit; background: none; border-radius: 0; }
 .itip-pop a { color: inherit; text-decoration: underline; text-underline-offset: 2px; font-weight: 600; }
+
+/* Narrow table (small phones, mid-size laptops): the last 3 results only, so team names fit. */
+.col-left { container-type: inline-size; }
+@container (max-width: 300px) {
+  .tbl col.c-form { width: 52px; }
+  .tbl .form-pill:nth-child(-n + 2) { display: none; }
+}
