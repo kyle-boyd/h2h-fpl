@@ -39,8 +39,28 @@ const MEMO_MAX_TTL = 3600;
 const NOT_FOUND_TTL = 30; // "not public yet" can flip at the deadline
 const memo = new Map<string, { expires: number; value: Promise<unknown | null> }>();
 
+// Long-lived data (finished weeks, past picks) is in Next's data cache, which on Vercel is a network read of up to
+// ~700 KB a time. Keep the most recent of those in memory as well.
+const longMemo = new Map<string, { expires: number; value: Promise<unknown | null> }>();
+const LONG_MEMO_MAX = 80;
+
 export function fplGet(path: string, revalidate: number): Promise<unknown | null> {
-  if (revalidate <= 0 || revalidate >= MEMO_MAX_TTL) return timeFplCall(() => fetchFpl(path, revalidate));
+  if (revalidate <= 0) return timeFplCall(() => fetchFpl(path, revalidate));
+  if (revalidate >= MEMO_MAX_TTL) {
+    const key = `${revalidate}:${path}`;
+    const hit = longMemo.get(key);
+    if (hit && hit.expires > Date.now()) {
+      longMemo.delete(key); // re-insert: most recently used last
+      longMemo.set(key, hit);
+      countFplCached();
+      return hit.value;
+    }
+    const value = timeFplCall(() => fetchFpl(path, revalidate));
+    longMemo.set(key, { expires: Date.now() + revalidate * 1000, value });
+    value.then((v) => { if (v === null) longMemo.delete(key); }, () => longMemo.delete(key));
+    while (longMemo.size > LONG_MEMO_MAX) longMemo.delete(longMemo.keys().next().value!);
+    return value;
+  }
   const key = `${revalidate}:${path}`;
   const hit = memo.get(key);
   if (hit && hit.expires > Date.now()) {

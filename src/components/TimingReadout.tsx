@@ -11,6 +11,7 @@ interface Timing {
   cold: boolean;
   instanceAgeS: number;
   region: string;
+  steps: [string, number][];
 }
 
 const KEY = "fpl-h2h:timing";
@@ -53,6 +54,9 @@ export default function TimingReadout({ timing }: { timing: Timing }) {
       <b>You waited {waitMs !== null ? s(waitMs) : "?"}</b>
       <span>Server {s(timing.serverMs)}, of which waiting on FPL {s(timing.fplMs)} ({timing.fplCalls} fetches, {timing.fplCached} more from memory)</span>
       <span>{net !== null && net >= 0 ? `Network and browser ${s(net)}` : "Page was already loaded (prefetched or recent)"}</span>
+      <span className="timing-steps">
+        {timing.steps.map(([l, t], i) => `${l} ${t - (i ? timing.steps[i - 1][1] : 0)}ms`).join(" · ")}
+      </span>
       <span>{timing.cold ? "Cold start" : `Warm server, up ${timing.instanceAgeS}s`} · {timing.region}</span>
     </div>
   );
