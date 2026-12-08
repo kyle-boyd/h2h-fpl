@@ -40,6 +40,22 @@ function Avail({ p }: { p: PlayerProj }) {
   );
 }
 
+/**
+ * Why FPL would refuse this transfer, or null if it is allowed: over budget (when the bank is known) or a 4th
+ * player from one club. A plan FPL would refuse is never simulated.
+ */
+function transferBlock(prep: PrepData, players: Map<number, PlayerProj>, outId: number, inId: number): string | null {
+  const out = players.get(outId), inn = players.get(inId);
+  if (!out || !inn || !prep.me) return "Player not found";
+  if (prep.me.bank !== null) {
+    const short = inn.cost - (prep.me.bank + out.cost);
+    if (short > 0) return `needs ${money(short)} more`;
+  }
+  const sameClub = prep.me.base.filter((b) => b.playerId !== outId && players.get(b.playerId)?.teamShort === inn.teamShort).length;
+  if (sameClub >= 3) return `already 3 from ${inn.teamShort}`;
+  return null;
+}
+
 interface Plan {
   captainId: number | null;
   out: number | null;
@@ -128,10 +144,12 @@ export default function PrepView({
     writeStorage(storageKey, JSON.stringify(p));
   };
 
-  const transferKey = plan.out && plan.in ? `${plan.out}>${plan.in}` : "";
+  // A saved transfer can become impossible (prices change), so only a legal one is ever applied.
+  const legalTransfer = plan.out && plan.in && !transferBlock(prep, players, plan.out, plan.in) ? { out: plan.out, in: plan.in } : null;
+  const transferKey = legalTransfer ? `${legalTransfer.out}>${legalTransfer.in}` : "";
   const sims = useMemo(() => {
     if (!prep.me || !prep.them) return null;
-    const tr = plan.out && plan.in ? { out: plan.out, in: plan.in } : null;
+    const tr = legalTransfer;
     const mine = projectTeam(prep.me.base, players, prep.minPlay, { captainId: plan.captainId, transfer: tr });
     const base = projectTeam(prep.me.base, players, prep.minPlay);
     const theirs = projectTeam(prep.them.base, players, prep.minPlay);
@@ -153,7 +171,8 @@ export default function PrepView({
     );
   }
 
-  const transfer = plan.out && plan.in ? { out: plan.out, in: plan.in } : null;
+  const transfer = legalTransfer;
+  const staleBlock = plan.out && plan.in ? transferBlock(prep, players, plan.out, plan.in) : null;
   const baseline = projectTeam(prep.me.base, players, prep.minPlay);
   const me = projectTeam(prep.me.base, players, prep.minPlay, { captainId: plan.captainId, transfer });
   const them = projectTeam(prep.them.base, players, prep.minPlay);
@@ -164,19 +183,23 @@ export default function PrepView({
 
   const squadIds = new Set(me.rows.map((r) => r.player.id));
   const outPlayer = plan.out ? players.get(plan.out) : undefined;
-  const inPlayer = plan.in ? players.get(plan.in) : undefined;
+  const inPlayer = legalTransfer ? players.get(legalTransfer.in) : undefined;
   const bankAfter =
     prep.me.bank !== null && outPlayer && inPlayer ? prep.me.bank + outPlayer.cost - inPlayer.cost : prep.me.bank;
-  const teamCount = (teamShort: string) =>
-    me.rows.filter((r) => r.player.teamShort === teamShort && !(plan.out && r.player.id === plan.in)).length;
-
-  const candidates = outPlayer
+  // Only transfers FPL would allow are offered; better-projected ones that are not are counted underneath.
+  const matching = outPlayer
     ? prep.players
-        .filter((p) => p.position === outPlayer.position && !squadIds.has(p.id))
+        .filter((p) => p.position === outPlayer.position && !squadIds.has(p.id) && p.id !== plan.in)
+        .concat(inPlayer ? [inPlayer] : [])
         .filter((p) => !query || p.name.toLowerCase().includes(query.toLowerCase()) || p.teamShort.toLowerCase() === query.toLowerCase())
         .sort((a, b) => b.proj - a.proj)
-        .slice(0, 12)
     : [];
+  const allowed = outPlayer ? matching.filter((p) => !transferBlock(prep, players, outPlayer.id, p.id)) : [];
+  const candidates = allowed.slice(0, 12);
+  const blockedAbove = outPlayer && candidates.length
+    ? matching.filter((p) => p.proj > candidates[0].proj && transferBlock(prep, players, outPlayer.id, p.id)).length
+    : 0;
+  const blockedTotal = matching.length - allowed.length;
 
 
   const xiOptions = me.rows.filter((r) => r.counts);
@@ -280,8 +303,6 @@ export default function PrepView({
               />
               <ul className="cand">
                 {candidates.map((p) => {
-                  const over = prep.me!.bank !== null ? p.cost - (prep.me!.bank + outPlayer.cost) : 0;
-                  const three = teamCount(p.teamShort) >= 3 && outPlayer.teamShort !== p.teamShort;
                   return (
                     <li key={p.id}>
                       <button
@@ -292,8 +313,6 @@ export default function PrepView({
                         <span>
                           <strong>{p.name}</strong> <span className="muted small">{p.teamShort} · {fixtureText(p)}</span>
                           {flag(p) && <span className="warn small"> · {flag(p)}</span>}
-                          {over > 0 && <span className="warn small"> · {money(over)} over budget</span>}
-                          {three && <span className="warn small"> · would be 4th from {p.teamShort}</span>}
                         </span>
                         <span className="num">
                           {money(p.cost)} · <strong>{p.proj.toFixed(1)}</strong> ({signed(p.proj - outPlayer.proj)})
@@ -303,9 +322,28 @@ export default function PrepView({
                   );
                 })}
               </ul>
+              {candidates.length === 0 && (
+                <p className="small muted">
+                  {query
+                    ? `No ${POS[outPlayer.position]}${blockedTotal ? " you can afford" : ""} matches "${query}".`
+                    : `No ${POS[outPlayer.position]} fits your budget and the 3-per-club rule.`}
+                  {blockedTotal > 0 && ` ${blockedTotal} more ${blockedTotal === 1 ? "is" : "are"} over budget or from a club you already have 3 of.`}
+                </p>
+              )}
+              {candidates.length > 0 && blockedAbove > 0 && (
+                <p className="small muted">
+                  {blockedAbove} higher-projected {blockedAbove === 1 ? "player is" : "players are"} not shown: over budget, or a 4th from one club.
+                </p>
+              )}
             </div>
           )}
 
+          {staleBlock && (
+            <p className="notice small" role="status">
+              Your saved transfer ({players.get(plan.out!)?.name} out, {players.get(plan.in!)?.name} in) is not possible now: {staleBlock}.
+              It is left out of the numbers below. Pick another player, or reset the plan.
+            </p>
+          )}
           <ul className="facts" style={{ marginTop: 12 }}>
             <li>
               <span>

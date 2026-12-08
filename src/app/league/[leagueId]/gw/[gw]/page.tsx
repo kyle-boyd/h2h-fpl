@@ -7,8 +7,11 @@ import { LeagueColumn, SwitchTeamLink } from "@/components/SideColumns";
 import PrepView from "@/components/PrepView";
 import ReviewSummary from "@/components/ReviewSummary";
 import TopBar from "@/components/TopBar";
+import ErrorPanel from "@/components/ErrorPanel";
+import FirstLoadSkeleton from "@/components/FirstLoadSkeleton";
+import { Suspense } from "react";
 import { WhatIfProvider, WhatIfSummary } from "@/components/WhatIf";
-import { loadMatchup, noteVisit, ViewError, warmReviews, type MatchupView } from "@/lib/matchup";
+import { loadMatchup, noteVisit, ViewError, warmPages, type MatchupView } from "@/lib/matchup";
 import { after } from "next/server";
 import { matchupHref, viewHref, type ModeParam } from "@/lib/urls";
 import MatchupSelect from "@/components/MatchupSelect";
@@ -31,12 +34,25 @@ export async function generateMetadata({ params }: { params: Params }): Promise<
   return { title: `GW ${gw} · H2H Matchup` };
 }
 
+/**
+ * The page shell streams at once with a skeleton, so a first visit never shows a blank screen while the matchup
+ * is worked out. (Moving between pages inside the app keeps the old page and shows NavPending's skeleton instead.)
+ */
 export default async function Page({ params, searchParams }: { params: Params; searchParams: Search }) {
   const { leagueId: lRaw, gw: gwRaw } = await params;
+  if (!posInt(lRaw) || !posInt(gwRaw)) notFound();
+  return (
+    <Suspense fallback={<FirstLoadSkeleton />}>
+      <MatchupPage params={params} searchParams={searchParams} />
+    </Suspense>
+  );
+}
+
+async function MatchupPage({ params, searchParams }: { params: Params; searchParams: Search }) {
+  const { leagueId: lRaw, gw: gwRaw } = await params;
   const sp = await searchParams;
-  const leagueId = posInt(lRaw);
-  const gw = posInt(gwRaw);
-  if (!leagueId || !gw) notFound();
+  const leagueId = posInt(lRaw)!;
+  const gw = posInt(gwRaw)!;
   const entry = posInt(one(sp.entry));
   const modeParam = one(sp.mode);
   const forcePick = one(sp.pick) === "1";
@@ -47,9 +63,18 @@ export default async function Page({ params, searchParams }: { params: Params; s
   try {
     [view, timing] = await withTiming(() => loadMatchup(leagueId, gw, entry));
   } catch (e) {
-    const msg = e instanceof ViewError ? e.message : "Something went wrong loading this page.";
     if (!(e instanceof ViewError)) console.error(e);
-    return <div className="error" role="alert"><strong>Could not load this matchup.</strong><p>{msg}</p></div>;
+    const qs = new URLSearchParams(Object.entries(sp).flatMap(([k, v]) => (typeof v === "string" ? [[k, v]] : [])));
+    return (
+      <ErrorPanel
+        title={e instanceof ViewError && e.kind === "gw" ? "That gameweek does not exist" : e instanceof ViewError && e.kind === "league" ? "League not found" : "Could not load this matchup"}
+        message={e instanceof ViewError ? e.message : "Something went wrong on our side. Trying again usually fixes it."}
+        kind={e instanceof ViewError ? e.kind : "unknown"}
+        leagueId={e instanceof ViewError && e.kind === "league" ? null : leagueId}
+        entry={entry}
+        retryHref={`/league/${leagueId}/gw/${gw}${qs.size ? `?${qs}` : ""}`}
+      />
+    );
   }
 
   // Once this page is sent, work out the pages most likely to be opened next, so they are ready when clicked:
@@ -64,10 +89,10 @@ export default async function Page({ params, searchParams }: { params: Params; s
     // The opponent first among the others: the most likely next click.
     const opp = view.matchup?.them.entryId;
     if (opp) others.sort((a, b) => Number(b === opp) - Number(a === opp));
-    after(async () => {
-      for (const g of neighbours) await warmReviews(leagueId, g, [entry], `${entry}`, 400);
-      if (others.length) await warmReviews(leagueId, gw, others);
-    });
+    // Queued newest-first, so the previous week (the usual click) is queued last and so runs first.
+    for (const g of [...neighbours].reverse()) warmPages(leagueId, g, [entry], true);
+    const done = warmPages(leagueId, gw, others, false);
+    after(() => done);
   }
 
   const mode: ModeParam =

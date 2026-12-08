@@ -493,7 +493,7 @@ table.tbl { width: 100%; border-collapse: collapse; table-layout: fixed; }
 .picker li button { width: 100%; text-align: left; padding: 10px 12px; border: 1px solid var(--line); background: var(--panel); border-radius: 10px; margin-bottom: 6px; cursor: pointer; }
 .picker li button:hover { border-color: var(--me); }
 .form-row { display: flex; gap: 8px; }
-.form-row input { flex: 1; padding: 9px 11px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); }
+.form-row input { flex: 1; min-width: 0; padding: 9px 11px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); }
 .btn { padding: 9px 16px; border-radius: 8px; border: 0; background: var(--ink); color: var(--panel); cursor: pointer; font-weight: 600; }
 
 /* ---------- prep ---------- */
@@ -691,3 +691,15 @@ body[data-nav-pending] > main.grid { display: none !important; }
   background: var(--ink); color: var(--panel); font: 500 12px/1.5 var(--font-body), sans-serif; box-shadow: 0 8px 24px rgba(15, 23, 42, 0.25);
 }
 .timing b { width: 100%; font-size: 13px; }
+
+/* Error pages: always a way out */
+.error p { margin: 6px 0 0; }
+.error .error-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
+.btn { text-decoration: none; display: inline-block; font-size: 14px; }
+.btn.ghost { background: transparent; color: var(--ink); box-shadow: inset 0 0 0 1px var(--line-strong); }
+.error { margin: 40px 16px; }
+@media (min-width: 640px) { .error { margin: 40px auto; } }
+/* First visit: the skeleton's top bar */
+.sk-topbar { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
+.field-error { color: var(--bad); font-size: 14px; margin: 8px 0 0; }
+.picker input[aria-invalid="true"] { border-color: var(--bad); }
