@@ -1,5 +1,6 @@
 // Server-only FPL fetcher. The browser never calls FPL directly.
 import "server-only";
+import { countFplCached, timeFplCall } from "../timing";
 
 const BASE = "https://fantasy.premierleague.com/api";
 
@@ -39,11 +40,14 @@ const NOT_FOUND_TTL = 30; // "not public yet" can flip at the deadline
 const memo = new Map<string, { expires: number; value: Promise<unknown | null> }>();
 
 export function fplGet(path: string, revalidate: number): Promise<unknown | null> {
-  if (revalidate <= 0 || revalidate >= MEMO_MAX_TTL) return fetchFpl(path, revalidate);
+  if (revalidate <= 0 || revalidate >= MEMO_MAX_TTL) return timeFplCall(() => fetchFpl(path, revalidate));
   const key = `${revalidate}:${path}`;
   const hit = memo.get(key);
-  if (hit && hit.expires > Date.now()) return hit.value;
-  const value = fetchFpl(path, 0);
+  if (hit && hit.expires > Date.now()) {
+    countFplCached();
+    return hit.value;
+  }
+  const value = timeFplCall(() => fetchFpl(path, 0));
   memo.set(key, { expires: Date.now() + revalidate * 1000, value });
   value.then(
     (v) => {

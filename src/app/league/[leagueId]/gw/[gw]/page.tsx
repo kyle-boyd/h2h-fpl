@@ -12,6 +12,8 @@ import { loadMatchup, ViewError, type MatchupView } from "@/lib/matchup";
 import { matchupHref, viewHref, type ModeParam } from "@/lib/urls";
 import MatchupSelect from "@/components/MatchupSelect";
 import { spectatorVoice } from "@/lib/voice";
+import { withTiming, type Timing } from "@/lib/timing";
+import TimingReadout from "@/components/TimingReadout";
 
 export const dynamic = "force-dynamic";
 
@@ -37,8 +39,9 @@ export default async function Page({ params, searchParams }: { params: Params; s
   const forcePick = one(sp.pick) === "1";
 
   let view: MatchupView;
+  let timing: Timing;
   try {
-    view = await loadMatchup(leagueId, gw, entry);
+    [view, timing] = await withTiming(() => loadMatchup(leagueId, gw, entry));
   } catch (e) {
     const msg = e instanceof ViewError ? e.message : "Something went wrong loading this page.";
     if (!(e instanceof ViewError)) console.error(e);
@@ -183,6 +186,7 @@ export default async function Page({ params, searchParams }: { params: Params; s
         )}
       </main>
       </WhatIfProvider>
+      <TimingReadout timing={timing} />
     </>
   );
 }
