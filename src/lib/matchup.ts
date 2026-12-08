@@ -240,6 +240,38 @@ export async function loadBootstrap(): Promise<Bootstrap> {
   return boot;
 }
 
+type LiveOut = {
+  projectedFinal: MatchupView["projectedFinal"];
+  whatIf: WhatIfData | null;
+  stillToPlay: StillToPlay[] | null;
+  stillToPlayOther: MatchupView["stillToPlayOther"];
+  timeline: MatchupView["timeline"];
+};
+const liveMemoMap = new Map<string, { expires: number; value: LiveOut }>();
+/** Live-week simulation results, kept in this server's memory for a minute (keys also change every 30 seconds). */
+function liveMemo(key: string, compute: () => LiveOut): LiveOut {
+  const now = Date.now();
+  const hit = liveMemoMap.get(key);
+  if (hit && hit.expires > now) return hit.value;
+  const value = compute();
+  liveMemoMap.set(key, { expires: now + 60_000, value });
+  if (liveMemoMap.size > 100) for (const [k, e] of liveMemoMap) if (e.expires <= now) liveMemoMap.delete(k);
+  return value;
+}
+
+type ReviewOut = { review: MatchupView["review"]; timeline: MatchupView["timeline"] };
+const reviewMemo = new Map<string, Promise<ReviewOut>>();
+/** Finished-week review results: in this server's memory first, then Next's data cache (shared across servers). */
+function reviewCache(key: string, compute: () => Promise<ReviewOut>): Promise<ReviewOut> {
+  const hit = reviewMemo.get(key);
+  if (hit) return hit;
+  const p = unstable_cache(compute, ["review-v1", key], { revalidate: TTL.picksFinished })();
+  reviewMemo.set(key, p);
+  p.catch(() => reviewMemo.delete(key));
+  if (reviewMemo.size > 200) reviewMemo.delete(reviewMemo.keys().next().value!);
+  return p;
+}
+
 export async function loadMatchup(leagueId: number, gw: number, entryId: number | null): Promise<MatchupView> {
   try {
     const [boot, standingsRaw, matchesRaw, fixturesRaw] = await Promise.all([
@@ -358,50 +390,77 @@ export async function loadMatchup(leagueId: number, gw: number, entryId: number 
     let stillToPlay: StillToPlay[] | null = null;
     let stillToPlayOther: MatchupView["stillToPlayOther"] = null;
     if (autoMode === "live" && me.team && them.team && liveData) {
-      const byId = new Map(projPlayers.map((p) => [p.id, p]));
-      const teams: [SimTeam, SimTeam] = [
-        liveSimTeam(me.team, byId, fixtures, liveData, boot),
-        liveSimTeam(them.team, byId, fixtures, liveData, boot),
-      ];
-      const RUNS = 4000;
-      const [a, b] = simulateTeams(teams, RUNS, gw);
-      const sum = (x: { mean: number; p10: number; p90: number }) => ({
-        mean: Math.round(x.mean),
-        p10: Math.round(x.p10),
-        p90: Math.round(x.p90),
-      });
-      projectedFinal = { me: sum(a), them: sum(b), margin: sum(marginStats(a, b)), winChance: Math.round(winChance(a, b) * 100) / 100 };
-      whatIf = { teams, players: whatIfPlayers(me.team, them.team, teams, fixtures, boot), runs: RUNS, seed: gw };
-      stillToPlay = buildStillToPlay(me.team, them.team, a.byKey, b.byKey, fixtures, liveData, boot);
-      const keySum = (x: Record<string, number>) => Object.values(x).reduce((s, v) => s + v, 0);
-      const r1 = (x: number) => Math.round(x * 10) / 10;
-      stillToPlayOther = {
-        me: r1(a.mean - me.team.netPoints - keySum(a.byKey)),
-        them: r1(b.mean - them.team.netPoints - keySum(b.byKey)),
+      const meTeam = me.team, themTeam = them.team, live = liveData;
+      const compute = (): LiveOut => {
+        const byId = new Map(projPlayers.map((p) => [p.id, p]));
+        const teams: [SimTeam, SimTeam] = [
+          liveSimTeam(meTeam, byId, fixtures, live, boot),
+          liveSimTeam(themTeam, byId, fixtures, live, boot),
+        ];
+        const RUNS = 4000;
+        const [a, b] = simulateTeams(teams, RUNS, gw);
+        const sum = (x: { mean: number; p10: number; p90: number }) => ({
+          mean: Math.round(x.mean),
+          p10: Math.round(x.p10),
+          p90: Math.round(x.p90),
+        });
+        const pf = { me: sum(a), them: sum(b), margin: sum(marginStats(a, b)), winChance: Math.round(winChance(a, b) * 100) / 100 };
+        const keySum = (x: Record<string, number>) => Object.values(x).reduce((s, v) => s + v, 0);
+        const r1 = (x: number) => Math.round(x * 10) / 10;
+        const tl = buildTimeline({ me: meTeam, them: themTeam, fixtures, live, prov: provData, projById: byId, boot, runs: RUNS, seed: gw, recorded });
+        return {
+          projectedFinal: pf,
+          whatIf: { teams, players: whatIfPlayers(meTeam, themTeam, teams, fixtures, boot), runs: RUNS, seed: gw },
+          stillToPlay: buildStillToPlay(meTeam, themTeam, a.byKey, b.byKey, fixtures, live, boot),
+          stillToPlayOther: { me: r1(a.mean - meTeam.netPoints - keySum(a.byKey)), them: r1(b.mean - themTeam.netPoints - keySum(b.byKey)) },
+          timeline: { ...tl, now: tl.slotsLeft > 0 ? pf.winChance : null },
+        };
       };
-      const tl = buildTimeline({ me: me.team, them: them.team, fixtures, live: liveData, prov: provData, projById: byId, boot, runs: RUNS, seed: gw, recorded });
-      timeline = { ...tl, now: tl.slotsLeft > 0 ? projectedFinal.winChance : null };
+      // The simulations take about half a second. FPL's live data only refreshes every 30 seconds, so reuse the
+      // result within that window; any change in points or minutes makes a new key and a fresh run at once.
+      const pickState = (t: ScoredTeam) => t.picks.map((p) => `${p.playerId}:${p.contribution}:${p.minutes}:${p.state}`).join(",");
+      const out = liveMemo(
+        [gw, entryId, them.entryId, recLog.length, Math.floor(Date.now() / 30_000), pickState(meTeam), pickState(themTeam)].join("|"),
+        compute,
+      );
+      ({ projectedFinal, whatIf, stillToPlay, stillToPlayOther, timeline } = out);
     }
 
     let review: MatchupView["review"] = null;
     if (autoMode === "review" && me.team && them.team) {
-      const byId = new Map(projPlayers.map((p) => [p.id, p]));
-      const [a, b] = simulateTeams([kickoffSimTeam(me.team, byId, boot), kickoffSimTeam(them.team, byId, boot)], 4000, gw);
-      const sum = (x: { mean: number; p10: number; p90: number }) => ({ mean: Math.round(x.mean), p10: Math.round(x.p10), p90: Math.round(x.p90) });
-      const expected: Record<number, number> = {};
-      if (gws.length) for (const p of [...me.team.picks, ...them.team.picks]) expected[p.playerId] = byId.get(p.playerId)?.proj ?? 0;
-      const others = liveMatches.flatMap((x) => [
-        x.entry1.id !== entryId && x.entry1.id !== null ? x.live1 : null,
-        x.entry2.id !== entryId && x.entry2.id !== null ? x.live2 : null,
-      ]).filter((x): x is number => x !== null);
-      if (gws.length && liveData)
-        timeline = { ...buildTimeline({ me: me.team, them: them.team, fixtures, live: liveData, prov: provData, projById: byId, boot, runs: 4000, seed: gw, recorded }), now: null };
-      review = {
-        kickoff: gws.length ? { me: sum(a), them: sum(b), margin: sum(marginStats(a, b)), winChance: Math.round(winChance(a, b) * 100) / 100 } : null,
-        allPlay: allPlay(me.team.netPoints, others),
-        expected,
-        basedOnGws: gws.length,
+      const meTeam = me.team, themTeam = them.team;
+      const compute = async () => {
+        let tl: MatchupView["timeline"] = null;
+        const byId = new Map(projPlayers.map((p) => [p.id, p]));
+        const [a, b] = simulateTeams([kickoffSimTeam(meTeam, byId, boot), kickoffSimTeam(themTeam, byId, boot)], 4000, gw);
+        const sum = (x: { mean: number; p10: number; p90: number }) => ({ mean: Math.round(x.mean), p10: Math.round(x.p10), p90: Math.round(x.p90) });
+        const expected: Record<number, number> = {};
+        if (gws.length) for (const p of [...meTeam.picks, ...themTeam.picks]) expected[p.playerId] = byId.get(p.playerId)?.proj ?? 0;
+        const others = liveMatches.flatMap((x) => [
+          x.entry1.id !== entryId && x.entry1.id !== null ? x.live1 : null,
+          x.entry2.id !== entryId && x.entry2.id !== null ? x.live2 : null,
+        ]).filter((x): x is number => x !== null);
+        if (gws.length && liveData)
+          tl = { ...buildTimeline({ me: meTeam, them: themTeam, fixtures, live: liveData, prov: provData, projById: byId, boot, runs: 4000, seed: gw, recorded }), now: null };
+        const rv: MatchupView["review"] = {
+          kickoff: gws.length ? { me: sum(a), them: sum(b), margin: sum(marginStats(a, b)), winChance: Math.round(winChance(a, b) * 100) / 100 } : null,
+          allPlay: allPlay(meTeam.netPoints, others),
+          expected,
+          basedOnGws: gws.length,
+        };
+        return { review: rv, timeline: tl };
       };
+      // A finished week's review never changes, and its simulations take about half a second, so keep the result.
+      // The key holds everything it depends on that could still move (scores, the recording), so a late FPL
+      // correction gives a fresh key rather than a stale answer.
+      const out = event.finished
+        ? await reviewCache(
+            [gw, entryId, them.entryId, recLog.length, gws.length, liveMatches.map((x) => `${x.live1}-${x.live2}`).join(",")].join("|"),
+            compute,
+          )
+        : await compute();
+      review = out.review;
+      timeline = out.timeline;
     }
 
     let prep: PrepData | null = null;

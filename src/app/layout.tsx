@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next";
 import { Barlow_Condensed, Inter, Space_Grotesk } from "next/font/google";
 import { Suspense } from "react";
 import NavPending from "@/components/NavPending";
+import PrefetchOnIntent from "@/components/PrefetchOnIntent";
 import "./globals.css";
 
 const body = Inter({ subsets: ["latin", "latin-ext"], variable: "--font-body", display: "swap" });
@@ -31,6 +32,7 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
       <body>
         {children}
         <Suspense fallback={null}><NavPending /></Suspense>
+        <PrefetchOnIntent />
       </body>
     </html>
   );

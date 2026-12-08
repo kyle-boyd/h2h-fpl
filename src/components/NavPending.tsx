@@ -32,12 +32,21 @@ export default function NavPending() {
       const url = new URL(a.href, location.href);
       if (url.origin !== location.origin || !MATCHUP_PAGE.test(url.pathname)) return;
       if (url.pathname + url.search === location.pathname + location.search) return;
-      setPending(true);
+      soon();
     };
-    const onAnnounce = () => setPending(true);
+    // Wait a beat first: a page that was prefetched or recently seen swaps in within that time, with no skeleton flash.
+    let t: ReturnType<typeof setTimeout> | undefined;
+    const from = () => location.pathname + location.search;
+    const soon = () => {
+      clearTimeout(t);
+      const at = from();
+      t = setTimeout(() => { if (from() === at) setPending(true); }, 120);
+    };
+    const onAnnounce = () => soon();
     document.addEventListener("click", onClick);
     window.addEventListener(EVENT, onAnnounce);
     return () => {
+      clearTimeout(t);
       document.removeEventListener("click", onClick);
       window.removeEventListener(EVENT, onAnnounce);
     };
