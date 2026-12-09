@@ -26,6 +26,7 @@ import { loadRecording } from "./recorder";
 import { kickoffSimTeam, liveSimTeam, loadModel, matchClock, playerProjections } from "./projections";
 import { allPlay } from "./review";
 import { leagueStakes, liveTable, modeFor, type Stake, type LiveMatch, type TableRow } from "./table";
+import { loadSchedule, RECENT_WEEKS, runIn, type RunIn } from "./runin";
 export { modeFor };
 export type { LiveMatch, TableRow };
 import { fixtureState, groupMatchup, scoreTeam, type MatchupGroups, type ScoredTeam } from "./fpl/score";
@@ -94,6 +95,8 @@ export interface MatchupView {
   whatIf: WhatIfData | null;
   /** Prep mode data (likely XIs from last gameweek). */
   prep: PrepData | null;
+  /** Prep only: this team's next few head to head games and how hard each looks. */
+  runIn: RunIn | null;
   meMissing: "noEntry" | "notInLeague" | null;
   notes: string[];
   fetchedAt: string;
@@ -331,7 +334,7 @@ export async function loadMatchup(leagueId: number, gw: number, entryId: number 
     if (hasNext) notes.push("Only the first page of this gameweek's matches is shown.");
 
     const autoMode = modeFor(event);
-    const { form, before } = await loadHistory(leagueId, gw, standings.startEvent, boot.events, standings.rows);
+    const { form, before, recent } = await loadHistory(leagueId, gw, standings.startEvent, boot.events, standings.rows);
     mark("form");
     const base: MatchupView = {
       leagueId,
@@ -353,6 +356,7 @@ export async function loadMatchup(leagueId: number, gw: number, entryId: number 
       whatIf: null,
       review: null,
       prep: null,
+      runIn: null,
       meMissing: null,
       notes,
       fetchedAt: new Date().toISOString(),
@@ -510,8 +514,14 @@ export async function loadMatchup(leagueId: number, gw: number, entryId: number 
 
     if (autoMode === "review") mark("review sims");
     let prep: PrepData | null = null;
+    let runInView: RunIn | null = null;
     if (autoMode === "prep") {
-      const [meBase, themBase] = await Promise.all([likelyBase(entryId, gw), likelyBase(theirs.id, gw)]);
+      const [meBase, themBase, schedule] = await Promise.all([
+        likelyBase(entryId, gw),
+        likelyBase(theirs.id, gw),
+        loadSchedule(leagueId, entryId).catch(() => null), // a nice-to-have: never fail the page over it
+      ]);
+      if (schedule) runInView = runIn(entryId, schedule, gw, recent, new Map(before.map((r) => [r.entryId, r.rank])));
       mark("prep");
       prep = {
         players: projPlayers,
@@ -532,6 +542,7 @@ export async function loadMatchup(leagueId: number, gw: number, entryId: number 
       whatIf,
       review,
       prep,
+      runIn: runInView,
       matchup: {
         matchId: m.id,
         me,
@@ -553,11 +564,11 @@ export async function loadMatchup(leagueId: number, gw: number, entryId: number 
  */
 async function loadHistory(
   leagueId: number, gw: number, startEvent: number, events: GameEvent[], rows: StandingRow[],
-): Promise<{ form: FormRow[]; before: StandingRow[] }> {
+): Promise<{ form: FormRow[]; before: StandingRow[]; recent: Map<number, number[]> }> {
   const prior = events.filter((e) => e.finished && e.id < gw && e.id >= startEvent).map((e) => e.id);
   // FPL's table already stands before this gameweek unless a team has played more weeks than that.
   const rebuild = rows.some((r) => r.played > prior.length);
-  const gws = rebuild ? prior : prior.slice(-5);
+  const gws = rebuild ? prior : prior.slice(-RECENT_WEEKS);
   const weeks = await Promise.all(
     gws.map(async (k) => {
       const raw = await fplGet(`/leagues-h2h-matches/league/${leagueId}/?event=${k}`, TTL.picksFinished);
@@ -580,7 +591,8 @@ async function loadHistory(
     const avg = results.length ? Math.round(results.reduce((x, y) => x + y.pf, 0) / results.length) : 0;
     return { entryId: r.entryId, name: r.entryName, results, avg };
   });
-  if (!rebuild) return { form, before: rows };
+  const recent = new Map(rows.map((r) => [r.entryId, all.get(r.entryId)!.slice(-RECENT_WEEKS).map((x) => x.pf)]));
+  if (!rebuild) return { form, before: rows, recent };
 
   const count = (rs: FormRow["results"], x: "W" | "D" | "L") => rs.filter((y) => y.result === x).length;
   const rebuilt = rows.map((r) => {
@@ -598,7 +610,7 @@ async function loadHistory(
     r.rank = p && p.points === r.points && p.pointsFor === r.pointsFor ? p.rank : i + 1;
     r.lastRank = r.rank;
   });
-  return { form, before: sorted };
+  return { form, before: sorted, recent };
 }
 
 function buildStillToPlay(

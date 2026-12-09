@@ -14,6 +14,8 @@ export function LeagueColumn({ view, entry, viewer = entry, mode = null }: { vie
   const themId = view.matchup?.them.entryId;
   const started = view.autoMode !== "prep";
   const live = view.autoMode === "live";
+  // A gameweek after the next one to be played: the table can only be today's.
+  const future = view.events.some((e) => !e.finished && e.id < view.gw);
   const formById = new Map(view.form.map((f) => [f.entryId, f.results]));
   // Each team in the table links to its matchup this week, with that team on the left.
   const viewerOpp = view.matches.find((mt) => mt.entry1.id === viewer || mt.entry2.id === viewer);
@@ -26,13 +28,13 @@ export function LeagueColumn({ view, entry, viewer = entry, mode = null }: { vie
       <section className="panel" aria-label="League table">
         <h2>
           <span>
-            {view.tableIsLive ? (live ? "Live table" : `Table after GW ${view.gw}`) : `Table before GW ${view.gw}`}
+            {view.tableIsLive ? (live ? "Live table" : `Table after GW ${view.gw}`) : future ? "Table now" : `Table before GW ${view.gw}`}
             <InfoTip label="About this table" align="left">
               {view.tableIsLive
                 ? live
                   ? `Includes GW ${view.gw} results as they stand now. ▲▼ = places moved this week.`
                   : `The table as it stood once GW ${view.gw} finished. ▲▼ = places moved that week.`
-                : `The table going into GW ${view.gw}.`}{" "}
+                : future ? `Standings today. GW ${view.gw} is still to come.` : `The table going into GW ${view.gw}.`}{" "}
               Under each team: places moved, won-drawn-lost, and points scored (the tiebreak). Form = recent results before
               this gameweek, oldest first. Tap a team to open its matchup.
             </InfoTip>

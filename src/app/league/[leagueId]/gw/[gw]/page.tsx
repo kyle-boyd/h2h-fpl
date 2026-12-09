@@ -5,6 +5,7 @@ import EntryPicker from "@/components/EntryPicker";
 import MatchupPanel from "@/components/MatchupPanel";
 import { LeagueColumn, SwitchTeamLink } from "@/components/SideColumns";
 import PrepView from "@/components/PrepView";
+import { FutureWeek, RunInStrip } from "@/components/RunIn";
 import ReviewSummary from "@/components/ReviewSummary";
 import TopBar from "@/components/TopBar";
 import ErrorPanel from "@/components/ErrorPanel";
@@ -154,6 +155,8 @@ async function MatchupPage({ params, searchParams }: { params: Params; searchPar
     return { href, current: shown, mine: hasViewer, label: `${hasViewer ? "Yours: " : ""}${a.name} ${score} ${b.name}` };
   }).sort((x, y) => Number(y.mine) - Number(x.mine));
   const hasPicks = !!(m?.me.team && m?.them.team);
+  // The next deadline: projections are only worked out for that week, so a later week gets a short summary instead.
+  const nextGw = view.events.find((e) => Date.parse(e.deadline) > Date.now())?.id ?? null;
 
   return (
     <>
@@ -175,10 +178,15 @@ async function MatchupPage({ params, searchParams }: { params: Params; searchPar
       </div>
       <main className="grid">
         <aside className="col-left">
+          {mode === "prep" && view.runIn && entry !== null && <RunInStrip data={view.runIn} leagueId={leagueId} entry={entry} after={gw} />}
           <LeagueColumn view={view} entry={entry} viewer={spectating ? viewer : entry} />
         </aside>
 
-        {mode === "prep" && view.prep && m ? (
+        {mode === "prep" && nextGw !== null && gw > nextGw ? (
+          <div className="col-middle">
+            <FutureWeek gw={gw} nextGw={nextGw} game={view.runIn?.games.find((g) => g.gw === gw) ?? null} leagueId={leagueId} entry={entry} />
+          </div>
+        ) : mode === "prep" && view.prep && m ? (
           <PrepView
             prep={view.prep}
             storageKey={`fpl-h2h:plan:${leagueId}:${gw}:${entry}`}
