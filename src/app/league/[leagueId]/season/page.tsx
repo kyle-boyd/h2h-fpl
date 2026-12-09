@@ -11,6 +11,8 @@ import { Suspense } from "react";
 import { loadSeason, type SeasonRow } from "@/lib/season";
 import { ViewError } from "@/lib/matchup";
 import { viewHref } from "@/lib/urls";
+import { loadSchedule, RECENT_WEEKS, runIn } from "@/lib/runin";
+import { RunInTable } from "@/components/RunIn";
 
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = { title: "Season · H2H" };
@@ -40,6 +42,8 @@ async function SeasonPage({ params, searchParams }: { params: Params; searchPara
   const entryRaw = typeof sp.entry === "string" && /^\d+$/.test(sp.entry) ? Number(sp.entry) : null;
 
   let view;
+  // Fetched alongside the season: one request for this team's whole schedule. Never fails the page.
+  const schedule = entryRaw !== null ? loadSchedule(leagueId, entryRaw).catch(() => null) : Promise.resolve(null);
   try {
     view = await loadSeason(leagueId);
   } catch (e) {
@@ -58,6 +62,16 @@ async function SeasonPage({ params, searchParams }: { params: Params; searchPara
   const me = entryRaw !== null ? view.rows.find((r) => r.entryId === entryRaw) ?? null : null;
   const entry = me?.entryId ?? null;
   const n = view.rows.length;
+  const sched = me ? await schedule : null;
+  const fromGw = view.events.find((e) => !e.finished)?.id;
+  const recentGws = view.gws.slice(-RECENT_WEEKS);
+  const runInData = me && sched && fromGw
+    ? runIn(
+        me.entryId, sched, fromGw,
+        new Map(view.rows.map((r) => [r.entryId, recentGws.flatMap((g) => { const c = r.cells.get(g); return c ? [c.pf] : []; })])),
+        new Map(view.rows.map((r) => [r.entryId, r.rank])),
+      )
+    : null;
 
   return (
     <>
@@ -79,7 +93,10 @@ async function SeasonPage({ params, searchParams }: { params: Params; searchPara
         {view.warnings.map((w) => <p key={w} className="notice">{w}</p>)}
 
         {me ? (
-          <MySeason me={me} gws={view.gws} leagueId={leagueId} n={n} />
+          <>
+            {runInData && <RunInTable data={runInData} leagueId={leagueId} entry={me.entryId} nextGw={view.events.find((e) => Date.parse(e.deadline) > Date.now())?.id ?? null} />}
+            <MySeason me={me} gws={view.gws} leagueId={leagueId} n={n} />
+          </>
         ) : (
           <p className="notice">Pick your team on any <Link href={viewHref(leagueId, view.latestGw)}>matchup page</Link> to see your own season here.</p>
         )}
@@ -121,7 +138,7 @@ async function SeasonPage({ params, searchParams }: { params: Params; searchPara
                       return (
                         <td key={gw} className={`cell ${c.result}`}>
                           <Link
-                            href={viewHref(leagueId, gw, { entry: r.entryId, me: entry, mode: "review" })}
+                            href={viewHref(leagueId, gw, { entry: r.entryId, me: entry })}
                             title={`GW ${gw}: ${RESULT_WORD[c.result]} ${c.pf}–${c.pa} v ${c.oppName}. ${ordinal(c.weekRank)} highest score of ${n}. ${ordinal(c.position)} after this week.`}
                           >
                             <span className="res">{c.result}</span>
@@ -179,9 +196,9 @@ function MySeason({ me, gws, leagueId, n }: { me: SeasonRow; gws: number[]; leag
               const prev = me.cells.get(gw - 1)?.position;
               const move = prev ? prev - c.position : 0;
               return (
-                <LinkRow key={gw} href={viewHref(leagueId, gw, { entry: me.entryId, mode: "review" })}>
+                <LinkRow key={gw} href={viewHref(leagueId, gw, { entry: me.entryId })}>
                   <td className="num">{gw}</td>
-                  <td className="name"><Link className="row-link" href={viewHref(leagueId, gw, { entry: me.entryId, mode: "review" })}>{c.oppName}</Link></td>
+                  <td className="name"><Link className="row-link" href={viewHref(leagueId, gw, { entry: me.entryId })}>{c.oppName}</Link></td>
                   <td className="num">{c.pf}–{c.pa}</td>
                   <td><span className={`res-pill ${c.result}`}>{RESULT_WORD[c.result]}</span></td>
                   <td className="num">{ordinal(c.weekRank)}</td>
