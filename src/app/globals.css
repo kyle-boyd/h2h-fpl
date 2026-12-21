@@ -417,7 +417,7 @@ table.tbl { width: 100%; border-collapse: collapse; table-layout: fixed; }
 .tbl td.pts { font: 700 14px var(--font-display), sans-serif; }
 .fixture-list { list-style: none; margin: 0; padding: 0; }
 .fixture-list li { border-bottom: 1px solid var(--line); font-size: 13px; color: var(--muted); }
-.fixture-list .fx-row { display: grid; gap: 2px; padding: 7px 6px; margin: 0 -6px; color: inherit; text-decoration: none; border-radius: 6px; }
+.fixture-list .fx-row { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; padding: 7px 6px; margin: 0 -6px; color: inherit; text-decoration: none; border-radius: 6px; }
 .fixture-list .fx-row:hover { background: var(--panel-2); }
 
 /* Looking at a matchup you are not in */
@@ -447,7 +447,6 @@ table.tbl { width: 100%; border-collapse: collapse; table-layout: fixed; }
 .fixture-list .fx-team { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .fixture-list .fx-pts { flex: none; min-width: 24px; text-align: right; font: 700 15px var(--font-score), sans-serif; color: var(--muted); letter-spacing: 0.02em; }
 .fixture-list .fx-side.won .fx-pts { color: var(--ink); }
-.fixture-list .left { flex: none; font-size: 11px; font-weight: 400; color: var(--faint); }
 .won { font-weight: 700; color: var(--ink); }
 .up { color: var(--good); font-size: 10px; }
 .down { color: var(--bad); font-size: 10px; }
@@ -783,7 +782,7 @@ body[data-nav-pending] > main.grid { display: none !important; }
 }
 
 /* Match list odds: projected final and chance of winning */
-.fixture-list .fx-odds { flex: none; font-size: 11px; font-weight: 500; color: var(--faint); font-variant-numeric: tabular-nums; }
-.fixture-list .fx-odds.fav { color: var(--muted); font-weight: 700; }
+.fixture-list .fx-chip { flex: none; align-self: center; font-size: 10.5px; font-weight: 700; line-height: 16px; padding: 0 6px; border-radius: 999px; color: var(--muted); background: var(--line); font-variant-numeric: tabular-nums; }
+.fixture-list .fx-proj { flex: none; width: 38px; text-align: right; font: 600 13px var(--font-score), sans-serif; color: var(--faint); letter-spacing: 0.02em; }
 .fixture-list .fx-pts.proj { color: var(--faint); font-weight: 600; }
 .fixture-list .fx-side.won .fx-pts.proj, .fixture-list li.mine .fx-pts.proj { color: var(--muted); }
