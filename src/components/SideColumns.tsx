@@ -97,10 +97,10 @@ export function LeagueColumn({ view, entry, viewer = entry, mode = null }: { vie
             GW {view.gw} matches
             {(live || view.odds) && (
               <InfoTip label="About these scores" align="left">
-                {live && <>Live scores after autosubs and hits. &ldquo;Left&rdquo; = players still to play. </>}
+                {live && <>Live scores after autosubs and hits. </>}
                 {view.odds && (live
-                  ? <>&rarr; is the projected final; the percentage is each team&rsquo;s chance of winning from here (draws split).</>
-                  : <>Projected scores (in grey) and each team&rsquo;s chance of winning, from every team&rsquo;s last gameweek line-up. Your own match matches your Prep page before any plan changes.</>)}
+                  ? <>The number in brackets is the projected final (hidden once a team has nobody left to play). The chip is the favourite&rsquo;s chance of winning from here (draws split).</>
+                  : <>Projected scores (in grey) and the favourite&rsquo;s chance of winning, from every team&rsquo;s last gameweek line-up. Your own match matches your Prep page before any plan changes.</>)}
               </InfoTip>
             )}
           </span>
@@ -123,13 +123,9 @@ export function LeagueColumn({ view, entry, viewer = entry, mode = null }: { vie
                     return (
                       <span key={k} className={`fx-side${won ? " won" : ""}`} aria-hidden="true">
                         <span className="fx-team" title={`${e.name} · ${e.player}`}>{e.name}</span>
-                        {live && <span className="left">{left} left</span>}
-                        {win !== null && (
-                          <span className={`fx-odds${fav ? " fav" : ""}`}>
-                            {live && proj !== null && left > 0 && <>&rarr;{proj} · </>}{formatChance(win)}
-                          </span>
-                        )}
+                        {fav && <span className="fx-chip">{formatChance(win)}</span>}
                         <span className={`fx-pts num${!started && proj !== null ? " proj" : ""}`}>{started ? pts : proj ?? ""}</span>
+                        {started && view.odds && <span className="fx-proj num">{proj !== null && left > 0 ? `(${proj})` : ""}</span>}
                       </span>
                     );
                   })}
