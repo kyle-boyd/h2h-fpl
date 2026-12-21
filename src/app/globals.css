@@ -781,3 +781,9 @@ body[data-nav-pending] > main.grid { display: none !important; }
   .diff-pill { padding: 1px 6px; gap: 3px; font-size: 10px; }
   .diff-pill b { font-size: 11px; }
 }
+
+/* Match list odds: projected final and chance of winning */
+.fixture-list .fx-odds { flex: none; font-size: 11px; font-weight: 500; color: var(--faint); font-variant-numeric: tabular-nums; }
+.fixture-list .fx-odds.fav { color: var(--muted); font-weight: 700; }
+.fixture-list .fx-pts.proj { color: var(--faint); font-weight: 600; }
+.fixture-list .fx-side.won .fx-pts.proj, .fixture-list li.mine .fx-pts.proj { color: var(--muted); }
