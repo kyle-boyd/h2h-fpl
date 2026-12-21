@@ -3,12 +3,12 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import SavedEntryRedirect from "@/components/SavedEntryRedirect";
 import InfoTip from "@/components/InfoTip";
-import LinkRow from "@/components/LinkRow";
 import ThemeToggle from "@/components/ThemeToggle";
 import ErrorPanel from "@/components/ErrorPanel";
 import FirstLoadSkeleton from "@/components/FirstLoadSkeleton";
 import { Suspense } from "react";
-import { loadSeason, type SeasonRow } from "@/lib/season";
+import { loadSeason, seasonSeries, type SeasonRow, type SeasonSeries } from "@/lib/season";
+import { LuckChart, PositionRace, SeasonTables, YourWeeks } from "@/components/SeasonViz";
 import { ViewError } from "@/lib/matchup";
 import { viewHref } from "@/lib/urls";
 import { loadSchedule, RECENT_WEEKS, runIn } from "@/lib/runin";
@@ -60,6 +60,8 @@ async function SeasonPage({ params, searchParams }: { params: Params; searchPara
     );
   }
   const me = entryRaw !== null ? view.rows.find((r) => r.entryId === entryRaw) ?? null : null;
+  const series = seasonSeries(view);
+  const mine = me ? series.teams.find((t) => t.id === me.entryId) ?? null : null;
   const entry = me?.entryId ?? null;
   const n = view.rows.length;
   const sched = me ? await schedule : null;
@@ -89,19 +91,30 @@ async function SeasonPage({ params, searchParams }: { params: Params; searchPara
       </header>
       {entryRaw === null && <SavedEntryRedirect leagueId={leagueId} validIds={view.rows.map((r) => r.entryId)} />}
 
-      <main className="season">
-        {view.warnings.map((w) => <p key={w} className="notice">{w}</p>)}
+      <main className="grid season-grid">
+        <aside className="col-left">
+          <SeasonTables teams={series.teams} gws={view.gws} leagueId={leagueId} latestGw={view.latestGw} me={entry} />
+        </aside>
 
-        {me ? (
-          <>
-            {runInData && <RunInTable data={runInData} leagueId={leagueId} entry={me.entryId} nextGw={view.events.find((e) => Date.parse(e.deadline) > Date.now())?.id ?? null} />}
-            <MySeason me={me} gws={view.gws} leagueId={leagueId} n={n} />
-          </>
-        ) : (
-          <p className="notice">Pick your team on any <Link href={viewHref(leagueId, view.latestGw)}>matchup page</Link> to see your own season here.</p>
-        )}
+        <div className="col-middle">
+          {view.warnings.map((w) => <p key={w} className="notice">{w}</p>)}
+          {me && mine ? (
+            <>
+              <SeasonHero me={me} series={series.teams} avg={series.avg} gws={view.gws} n={n} />
+              {view.gws.length > 0 && <PositionRace teams={series.teams} gws={view.gws} me={mine} />}
+              {view.gws.length > 0 && <YourWeeks me={mine} gws={view.gws} avg={series.avg} leagueId={leagueId} />}
+            </>
+          ) : (
+            <p className="notice">Pick your team on any <Link href={viewHref(leagueId, view.latestGw)}>matchup page</Link> to see your own season here.</p>
+          )}
+        </div>
 
-        <section className="panel" aria-label="Every team, every gameweek">
+        <aside className="col-right">
+          {me && runInData && <RunInTable data={runInData} leagueId={leagueId} entry={me.entryId} nextGw={view.events.find((e) => Date.parse(e.deadline) > Date.now())?.id ?? null} limit={6} />}
+          {view.gws.length > 0 && <LuckChart teams={series.teams} me={entry} />}
+        </aside>
+
+        <section className="panel season-matrix" aria-label="Every team, every gameweek">
           <h2>
             <span>
               Every team, every gameweek
@@ -163,55 +176,49 @@ async function SeasonPage({ params, searchParams }: { params: Params; searchPara
   );
 }
 
-function MySeason({ me, gws, leagueId, n }: { me: SeasonRow; gws: number[]; leagueId: number; n: number }) {
+/** The Matchup page's hero, for a whole season: where you stand and the numbers behind it. */
+function SeasonHero({ me, series, avg, gws, n }: { me: SeasonRow; series: SeasonSeries[]; avg: number[]; gws: number[]; n: number }) {
   const played = me.won + me.drawn + me.lost;
-  const luckText =
-    Math.abs(me.luck) < 0.5
-      ? "Your record is about what your scores deserve."
-      : me.luck > 0
-        ? `You have about ${me.luck.toFixed(1)} more wins than your scores deserve: lucky with opponents.`
-        : `You have about ${Math.abs(me.luck).toFixed(1)} fewer wins than your scores deserve: unlucky with opponents.`;
-  const avgFor = played ? Math.round(me.pointsFor / played) : 0;
-  const avgAgainst = played ? Math.round(me.pointsAgainst / played) : 0;
+  const t = series.find((x) => x.id === me.entryId)!;
+  const pos = t.pos.at(-1) || me.rank;
+  const byTotal = [...series].sort((a, b) => b.pointsFor - a.pointsFor);
+  const totalRank = byTotal.findIndex((x) => x.id === me.entryId) + 1;
+  const above = series.find((x) => x.pos.at(-1) === pos - 1);
+  const below = series.find((x) => x.pos.at(-1) === pos + 1);
+  const gap = pos === 1 && below
+    ? me.points === below.points ? `Level on points with ${below.name}` : `${me.points - below.points} pt${me.points - below.points === 1 ? "" : "s"} clear of ${below.name}`
+    : above ? `${above.points - me.points} pt${above.points - me.points === 1 ? "" : "s"} behind ${above.name}` : null;
+  let streak = 0;
+  const last = t.res.filter(Boolean).at(-1);
+  for (let i = t.res.length - 1; i >= 0 && t.res[i] === last; i--) streak++;
+  const streakText = last && streak >= 2 ? `${last === "W" ? "Won" : last === "L" ? "Lost" : "Drawn"} ${streak} in a row` : null;
+  const scores = t.scores.filter((s): s is number => s !== null);
+  const best = scores.length ? Math.max(...scores) : 0;
+  const bestGw = t.scores.indexOf(best);
+  const lgAvg = avg.length ? Math.round(avg.reduce((a, b) => a + b, 0) / avg.length) : 0;
   return (
-    <section className="panel" aria-label="Your season">
-      <h2><span>Your season · {me.name}<InfoTip label="About this table" align="left">Tap a week to open its review.</InfoTip></span></h2>
-      <p className="season-summary">
-        <strong className="num">{me.won}-{me.drawn}-{me.lost}</strong>, {ordinal(me.rank)} of {n}. Average{" "}
-        <span className="num">{avgFor}</span> scored, <span className="num">{avgAgainst}</span> against. {luckText}
-      </p>
-      <div className="matrix-wrap">
-        <table className="tbl my-season">
-          <thead>
-            <tr>
-              <th>GW</th><th className="name">Opponent</th><th>Score</th><th>Result</th>
-              <th title="Where your score ranked in the league that week">Week rank</th>
-              <th title="League position after that gameweek">Position</th>
-            </tr>
-          </thead>
-          <tbody>
-            {[...gws].reverse().map((gw) => {
-              const c = me.cells.get(gw);
-              if (!c) return null;
-              const prev = me.cells.get(gw - 1)?.position;
-              const move = prev ? prev - c.position : 0;
-              return (
-                <LinkRow key={gw} href={viewHref(leagueId, gw, { entry: me.entryId })}>
-                  <td className="num">{gw}</td>
-                  <td className="name"><Link className="row-link" href={viewHref(leagueId, gw, { entry: me.entryId })}>{c.oppName}</Link></td>
-                  <td className="num">{c.pf}–{c.pa}</td>
-                  <td><span className={`res-pill ${c.result}`}>{RESULT_WORD[c.result]}</span></td>
-                  <td className="num">{ordinal(c.weekRank)}</td>
-                  <td className="num">
-                    {ordinal(c.position)}
-                    {move !== 0 && <span className={move > 0 ? "up" : "down"} aria-label={move > 0 ? `up ${move}` : `down ${-move}`}> {move > 0 ? "▲" : "▼"}</span>}
-                  </td>
-                </LinkRow>
-              );
-            })}
-          </tbody>
-        </table>
+    <section className="panel season-hero" aria-label="Your season">
+      <div className="sh-top">
+        <div className="sh-pos num" aria-label={`${ordinal(pos)} of ${n}`}>{pos}<sup>{ordinal(pos).slice(-2)}</sup></div>
+        <div className="sh-who">
+          <span className="tag me">You</span>
+          <h1 className="vs-name">{me.name}</h1>
+          <p className="vs-sub">
+            {me.won}-{me.drawn}-{me.lost} · {me.points} pts{gap && <> · {gap}</>}{streakText && <>. {streakText}</>}.
+          </p>
+        </div>
       </div>
+      {played > 0 && (
+        <div className="sh-stats">
+          <div><b className="num">{me.pointsFor}</b><span>Total points · {ordinal(totalRank)}</span></div>
+          <div><b className="num">{Math.round(me.pointsFor / played)}</b><span>Per week · league {lgAvg}</span></div>
+          <div><b className="num">{best}</b><span>Best week · GW {gws[bestGw]}</span></div>
+          <div>
+            <b className={`num ${me.luck > 0.5 ? "lucky" : me.luck < -0.5 ? "unlucky" : ""}`}>{signed1(me.luck)}</b>
+            <span>Luck · wins v expected</span>
+          </div>
+        </div>
+      )}
     </section>
   );
 }
