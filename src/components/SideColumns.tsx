@@ -3,6 +3,7 @@ import type { MatchupView } from "@/lib/matchup";
 import { matchupHref, viewHref, type ModeParam } from "@/lib/urls";
 import { voice } from "@/lib/voice";
 import InfoTip from "./InfoTip";
+import { formatChance } from "@/lib/fpl/sim";
 import LinkRow from "./LinkRow";
 
 /**
@@ -94,7 +95,14 @@ export function LeagueColumn({ view, entry, viewer = entry, mode = null }: { vie
         <h2>
           <span>
             GW {view.gw} matches
-            {live && <InfoTip label="About these scores" align="left">Live scores after autosubs and hits. &ldquo;Left&rdquo; = players still to play.</InfoTip>}
+            {(live || view.odds) && (
+              <InfoTip label="About these scores" align="left">
+                {live && <>Live scores after autosubs and hits. &ldquo;Left&rdquo; = players still to play. </>}
+                {view.odds && (live
+                  ? <>&rarr; is the projected final; the percentage is each team&rsquo;s chance of winning from here (draws split).</>
+                  : <>Projected scores (in grey) and each team&rsquo;s chance of winning, from every team&rsquo;s last gameweek line-up. Your own match matches your Prep page before any plan changes.</>)}
+              </InfoTip>
+            )}
           </span>
           <span>Tap to open</span>
         </h2>
@@ -107,13 +115,24 @@ export function LeagueColumn({ view, entry, viewer = entry, mode = null }: { vie
             return (
               <li key={mt.id} className={mine ? "mine" : undefined}>
                 <Link className="fx-row" href={href} aria-current={mine ? "page" : undefined} aria-label={`${mt.entry1.name}${started ? ` ${mt.live1}` : ""} v ${mt.entry2.name}${started ? ` ${mt.live2}` : ""}${hasViewer ? " (your match)" : ""}`}>
-                  {([[mt.entry1, mt.live1, mt.toPlay1, w1], [mt.entry2, mt.live2, mt.toPlay2, w2]] as const).map(([e, pts, left, won], i) => (
-                    <span key={i} className={`fx-side${won ? " won" : ""}`} aria-hidden="true">
-                      <span className="fx-team" title={`${e.name} · ${e.player}`}>{e.name}</span>
-                      {live && <span className="left">{left} left</span>}
-                      <span className="fx-pts num">{started ? pts : ""}</span>
-                    </span>
-                  ))}
+                  {([[mt.entry1, mt.live1, mt.toPlay1, w1, 1], [mt.entry2, mt.live2, mt.toPlay2, w2, 2]] as const).map(([e, pts, left, won, k]) => {
+                    const o = view.odds?.[mt.id];
+                    const proj = o ? (k === 1 ? o.p1 : o.p2) : null;
+                    const win = o ? (k === 1 ? o.win1 : o.win2) : null;
+                    const fav = win !== null && win > 0.5;
+                    return (
+                      <span key={k} className={`fx-side${won ? " won" : ""}`} aria-hidden="true">
+                        <span className="fx-team" title={`${e.name} · ${e.player}`}>{e.name}</span>
+                        {live && <span className="left">{left} left</span>}
+                        {win !== null && (
+                          <span className={`fx-odds${fav ? " fav" : ""}`}>
+                            {live && proj !== null && left > 0 && <>&rarr;{proj} · </>}{formatChance(win)}
+                          </span>
+                        )}
+                        <span className={`fx-pts num${!started && proj !== null ? " proj" : ""}`}>{started ? pts : proj ?? ""}</span>
+                      </span>
+                    );
+                  })}
                 </Link>
               </li>
             );

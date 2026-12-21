@@ -19,7 +19,7 @@ import {
   type StandingRow,
 } from "./fpl/parse";
 import { provisionalBonus } from "./fpl/bonus";
-import { type BasePick, type PlayerProj } from "./fpl/project";
+import { projectTeam, simTeamFromProj, type BasePick, type PlayerProj } from "./fpl/project";
 import { marginStats, simulateTeams, winChance, type SimTeam } from "./fpl/sim";
 import { buildTimeline, type Timeline } from "./timeline";
 import { loadRecording } from "./recorder";
@@ -95,6 +95,8 @@ export interface MatchupView {
   whatIf: WhatIfData | null;
   /** Prep mode data (likely XIs from last gameweek). */
   prep: PrepData | null;
+  /** Projected finals and win chances for every match this week (prep and live weeks). */
+  odds: Record<number, MatchOdds> | null;
   /** Prep only: this team's next few head to head games and how hard each looks. */
   runIn: RunIn | null;
   meMissing: "noEntry" | "notInLeague" | null;
@@ -158,6 +160,14 @@ export interface StillToPlay {
   me: StillToPlaySide;
   them: StillToPlaySide;
 }
+/** A match's projected final score and win chances (draws split), keyed by match id. */
+export interface MatchOdds {
+  p1: number;
+  p2: number;
+  win1: number;
+  win2: number;
+}
+
 export interface FormRow {
   entryId: number;
   name: string;
@@ -211,6 +221,59 @@ async function likelyBase(entryId: number, gw: number): Promise<PrepSide | null>
 const hasStarted = (t: ScoredTeam | undefined) =>
   !!t && t.picks.some((p) => p.counts && (p.state === "playing" || p.state === "done"));
 const playersLeft = (t: ScoredTeam | undefined) => (t ? t.toPlay + t.playing : 0);
+
+const oddsMemo = new Map<string, { expires: number; value: Promise<Record<number, MatchOdds>> }>();
+
+/**
+ * Every match's projected final and win chances. Before the deadline each team is projected from its last
+ * gameweek's picks, exactly as the Prep page does (same runs and seed, so a team's own match agrees with its Prep
+ * numbers). While live, from the true live scores. Kept for 5 minutes before the deadline, 30 seconds while live.
+ */
+async function matchOdds(
+  leagueId: number, gw: number, mode: Mode, matches: LiveMatch[], projPlayers: PlayerProj[], boot: Bootstrap,
+  fixtures: Fixture[], scored: Map<number, ScoredTeam>, live: Map<number, LivePlayer> | null,
+): Promise<Record<number, MatchOdds> | null> {
+  if (mode === "review") return null;
+  if (mode === "live" && !live) return null;
+  const key = mode === "prep"
+    ? `prep|${leagueId}|${gw}|${Math.floor(Date.now() / 300_000)}`
+    : `live|${leagueId}|${gw}|${Math.floor(Date.now() / 30_000)}|${matches.map((x) => `${x.live1}-${x.live2}-${x.toPlay1}-${x.toPlay2}`).join(",")}`;
+  const hit = oddsMemo.get(key);
+  if (hit && hit.expires > Date.now()) return { ...(await hit.value) };
+  const value = (async () => {
+    const byId = new Map(projPlayers.map((p) => [p.id, p]));
+    const out: Record<number, MatchOdds> = {};
+    const pairs = matches.filter((x) => x.entry1.id !== null && x.entry2.id !== null) as (LiveMatch & { entry1: { id: number }; entry2: { id: number } })[];
+    let teamsFor: (id: number) => SimTeam | null;
+    if (mode === "prep") {
+      const ids = pairs.flatMap((x) => [x.entry1.id, x.entry2.id]);
+      const bases = await mapLimit(ids, 4, (id) => likelyBase(id, gw));
+      const baseById = new Map(ids.map((id, i) => [id, bases[i]]));
+      teamsFor = (id) => {
+        const b = baseById.get(id);
+        return b ? simTeamFromProj(projectTeam(b.base, byId, boot.minPlay), boot.minPlay) : null;
+      };
+    } else {
+      teamsFor = (id) => {
+        const t = scored.get(id);
+        return t ? liveSimTeam(t, byId, fixtures, live!, boot) : null;
+      };
+    }
+    for (const x of pairs) {
+      const a = teamsFor(x.entry1.id), b = teamsFor(x.entry2.id);
+      if (!a || !b) continue;
+      // Prep simulates [team, opponent, team] like the Prep page, so the draws line up with its numbers.
+      const [r1, r2] = mode === "prep" ? simulateTeams([a, b, a], 2500, gw) : simulateTeams([a, b], 2000, gw);
+      const w = winChance(r1, r2);
+      out[x.id] = { p1: Math.round(r1.mean), p2: Math.round(r2.mean), win1: w, win2: 1 - w };
+    }
+    return out;
+  })();
+  oddsMemo.set(key, { expires: Date.now() + (mode === "prep" ? 300_000 : 30_000), value });
+  value.catch(() => oddsMemo.delete(key));
+  for (const [k, e] of oddsMemo) if (e.expires <= Date.now()) oddsMemo.delete(k);
+  return { ...(await value) };
+}
 
 async function mapLimit<T, R>(items: T[], limit: number, fn: (x: T) => Promise<R>): Promise<R[]> {
   const out: R[] = new Array(items.length);
@@ -357,6 +420,7 @@ export async function loadMatchup(leagueId: number, gw: number, entryId: number 
       review: null,
       prep: null,
       runIn: null,
+      odds: null,
       meMissing: null,
       notes,
       fetchedAt: new Date().toISOString(),
@@ -403,7 +467,9 @@ export async function loadMatchup(leagueId: number, gw: number, entryId: number 
     mark("projections");
 
     const { table, tableIsLive } = liveTable(before, liveMatches, gw, standings.startEvent, autoMode);
-    const withLive = { ...base, matches: liveMatches, table, tableIsLive };
+    const odds = model ? await matchOdds(leagueId, gw, autoMode, liveMatches, projPlayers, boot, fixtures, scored, liveData) : null;
+    mark("match odds");
+    const withLive = { ...base, matches: liveMatches, table, tableIsLive, odds };
 
     if (entryId === null) return { ...withLive, meMissing: "noEntry" };
     if (!standings.rows.some((r) => r.entryId === entryId)) return { ...withLive, meMissing: "notInLeague" };
@@ -472,6 +538,12 @@ export async function loadMatchup(leagueId: number, gw: number, entryId: number 
         compute,
       );
       ({ projectedFinal, whatIf, stillToPlay, stillToPlayOther, timeline } = out);
+      if (odds && projectedFinal) {
+        const flip = m.entry1.id !== entryId;
+        const [p1, p2] = flip ? [projectedFinal.them.mean, projectedFinal.me.mean] : [projectedFinal.me.mean, projectedFinal.them.mean];
+        const w = projectedFinal.winChance;
+        odds[m.id] = { p1, p2, win1: flip ? 1 - w : w, win2: flip ? w : 1 - w };
+      }
     }
 
     if (autoMode === "live") mark("live sims");
