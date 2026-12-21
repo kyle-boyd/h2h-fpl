@@ -138,3 +138,41 @@ export async function loadSeason(leagueId: number): Promise<SeasonView> {
     throw fplViewError(e) ?? e;
   }
 }
+
+/** One team's season as plain arrays (one entry per finished gameweek), for the charts. */
+export interface SeasonSeries {
+  id: number;
+  name: string;
+  player: string;
+  /** FPL's current table position. */
+  rank: number;
+  /** League position after each gameweek; 0 when the team has no result that week. */
+  pos: number[];
+  scores: (number | null)[];
+  res: (Result | null)[];
+  opp: string[];
+  won: number;
+  drawn: number;
+  lost: number;
+  points: number;
+  pointsFor: number;
+  expectedWins: number;
+  luck: number;
+}
+
+export function seasonSeries(view: SeasonView): { teams: SeasonSeries[]; avg: number[] } {
+  const teams = view.rows.map((r) => ({
+    id: r.entryId, name: r.name, player: r.player, rank: r.rank,
+    pos: view.gws.map((g) => r.cells.get(g)?.position ?? 0),
+    scores: view.gws.map((g) => r.cells.get(g)?.pf ?? null),
+    res: view.gws.map((g) => r.cells.get(g)?.result ?? null),
+    opp: view.gws.map((g) => r.cells.get(g)?.oppName ?? ""),
+    won: r.won, drawn: r.drawn, lost: r.lost, points: r.points, pointsFor: r.pointsFor,
+    expectedWins: Math.round(r.expectedWins * 10) / 10, luck: Math.round(r.luck * 10) / 10,
+  }));
+  const avg = view.gws.map((_, i) => {
+    const s = teams.flatMap((t) => (t.scores[i] === null ? [] : [t.scores[i]!]));
+    return s.length ? Math.round((s.reduce((a, b) => a + b, 0) / s.length) * 10) / 10 : 0;
+  });
+  return { teams, avg };
+}

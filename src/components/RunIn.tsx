@@ -69,7 +69,8 @@ export function RunInStrip({ data, leagueId, entry, after, count = 5 }: { data: 
 }
 
 /** Season page: every game left, with a one-line summary. */
-export function RunInTable({ data, leagueId, entry, nextGw }: { data: RunInData; leagueId: number; entry: number; nextGw: number | null }) {
+/** `limit` shows only the next few games, with the rest behind "Show all". */
+export function RunInTable({ data, leagueId, entry, nextGw, limit }: { data: RunInData; leagueId: number; entry: number; nextGw: number | null; limit?: number }) {
   if (!data.games.length) return null;
   const counts = { easier: 0, even: 0, harder: 0 };
   for (const g of data.games) if (g.difficulty) counts[g.difficulty]++;
@@ -87,28 +88,42 @@ export function RunInTable({ data, leagueId, entry, nextGw }: { data: RunInData;
         )}
         {data.myAvg !== null && <> Your recent average: <span className="num">{data.myAvg}</span>.</>}
       </p>
-      <table className="tbl runin runin-full">
-        <colgroup><col className="c-gw" /><col /><col className="c-diff" /></colgroup>
-        <thead>
-          <tr><th>GW</th><th className="name">Opponent · position, recent average</th><th>Your chance</th></tr>
-        </thead>
-        <tbody>
-          {data.games.map((g) => (
-            <LinkRow key={g.gw} href={viewHref(leagueId, g.gw, { entry })} className={g.gw === nextGw ? "this-week" : undefined}>
-              <td className="num muted">{g.gw}</td>
-              <td className="name" title={`${g.oppName} · ${g.oppManager}`}>
-                <Link className="row-link tm-name" href={viewHref(leagueId, g.gw, { entry })}>{g.oppName}</Link>
-                <span className="tm-sub">
-                  {g.oppRank !== null && <span>{ordinal(g.oppRank)}</span>}
-                  {g.oppAvg !== null && <span>avg {g.oppAvg}</span>}
-                  {g.gw === nextGw && <span className="this-week-tag">This week · see Prep</span>}
-                </span>
-              </td>
-              <td><DifficultyPill g={g} /></td>
-            </LinkRow>
-          ))}
-        </tbody>
-      </table>
+      {(() => {
+        const head = limit && data.games.length > limit + 1 ? data.games.slice(0, limit) : data.games;
+        const rest = data.games.slice(head.length);
+        const rows = (games: RunInData["games"]) => games.map((g) => (
+          <LinkRow key={g.gw} href={viewHref(leagueId, g.gw, { entry })} className={g.gw === nextGw ? "this-week" : undefined}>
+            <td className="num muted">{g.gw}</td>
+            <td className="name" title={`${g.oppName} · ${g.oppManager}`}>
+              <Link className="row-link tm-name" href={viewHref(leagueId, g.gw, { entry })}>{g.oppName}</Link>
+              <span className="tm-sub">
+                {g.oppRank !== null && <span>{ordinal(g.oppRank)}</span>}
+                {g.oppAvg !== null && <span>avg {g.oppAvg}</span>}
+                {g.gw === nextGw && <span className="this-week-tag">This week · see Prep</span>}
+              </span>
+            </td>
+            <td><DifficultyPill g={g} /></td>
+          </LinkRow>
+        ));
+        const cols = <colgroup><col className="c-gw" /><col /><col className="c-diff" /></colgroup>;
+        return (
+          <>
+            <table className="tbl runin runin-full">
+              {cols}
+              <thead>
+                <tr><th>GW</th><th className="name">{limit ? "Opponent" : "Opponent · position, recent average"}</th><th>{limit ? "Chance" : "Your chance"}</th></tr>
+              </thead>
+              <tbody>{rows(head)}</tbody>
+            </table>
+            {rest.length > 0 && (
+              <details className="explain runin-more">
+                <summary>Show all {data.games.length}</summary>
+                <table className="tbl runin runin-full">{cols}<tbody>{rows(rest)}</tbody></table>
+              </details>
+            )}
+          </>
+        );
+      })()}
     </section>
   );
 }
