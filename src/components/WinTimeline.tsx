@@ -129,6 +129,22 @@ export default function WinTimeline({ timeline, finished, voice }: { timeline: T
   const lastNode = sel === nn - 1;
   const lastNodeOfStep = (i: number) => i === nn - 1 || nodes[i + 1].step !== nodes[i].step;
   const clipId = "wt-clip";
+  /** When a point happened: the match minute for a recorded moment, else the kickoff slot, "Now" or the deadline. */
+  const whenOf = (i: number) => {
+    const nd = nodes[i], s = steps[nd.step];
+    if (nd.moment) return `${nd.moment.minute}'`;
+    if (s.now) return "Now";
+    if (!s.kickoff) return "Deadline";
+    return `${nd.game ? "" : "After "}${fmtDay(s.kickoff)} ${fmtTime(s.kickoff)}`;
+  };
+  // The biggest swings that have a reason to show, in the order they happened.
+  const moments = nodes
+    .map((nd, i) => ({ i, d: i > 0 ? Math.abs(nd.win - nodes[i - 1].win) : 0 }))
+    .filter((x) => x.d >= 0.03 && nodes[x.i].movers.length > 0)
+    .sort((a, b) => b.d - a.d)
+    .slice(0, 5)
+    .map((x) => x.i)
+    .sort((a, b) => a - b);
 
   return (
     <section className="panel" aria-label="Win chance through the gameweek">
@@ -193,8 +209,8 @@ export default function WinTimeline({ timeline, finished, voice }: { timeline: T
               const ly = up ? Math.max(TOP + 10, y(nd.win) - 10) : Math.min(H - BOTTOM - 4, y(nd.win) + 18);
               const anchor = nd.x > LEFT + innerW * 0.8 ? "end" : "middle";
               return (
-                <text key={`j${i}`} className={`wt-ann ${m.side}`} x={anchor === "end" ? nd.x - 9 : nd.x} y={ly} textAnchor={anchor}>
-                  {m.name} {m.side === "me" ? "+" : "−"}{m.points}
+                <text key={`j${i}`} className={`wt-ann ${m.owner ?? m.side}`} x={anchor === "end" ? nd.x - 9 : nd.x} y={ly} textAnchor={anchor}>
+                  {m.name} {moverPoints(m)}
                 </text>
               );
             })}
@@ -212,48 +228,76 @@ export default function WinTimeline({ timeline, finished, voice }: { timeline: T
       </div>
       <div className="wt-info" aria-live="polite">
         {w > 0 && (<>
-        <b>
-          {hn.moment
-            ? `${fmtDay(new Date(hn.moment.t * 1000).toISOString())} ${fmtTime(new Date(hn.moment.t * 1000).toISOString())}`
-            : h.now ? "Now" : h.kickoff ? `${hn.game ? "" : "After "}${fmtDay(h.kickoff)} ${fmtTime(h.kickoff)}` : "At the deadline"}
-        </b>
-        {hn.moment && <span>{hn.moment.match} {hn.moment.score} <span className="muted">{hn.moment.minute}&apos;</span></span>}
-        {hn.game ? (
-          <>
-            <span>{hn.game.match} <span className="muted">(one of {hn.game.of} at that time)</span></span>
-            <span className="num" style={{ color: hn.game.share > 0 ? "var(--me-ink)" : hn.game.share < 0 ? "var(--them-ink)" : undefined }}>
-              {hn.game.share >= 0 ? "+" : "−"}{Math.abs(Math.round(hn.game.share * 100))} pts of win chance
-            </span>
-          </>
-        ) : null}
-        <span className="num" style={{ color: hn.win > 0.5 ? "var(--me-ink)" : hn.win < 0.5 ? "var(--them-ink)" : undefined }}>
-          {finished && lastNode
-            ? hn.win === 0.5 ? "Draw" : v.spectator ? v.Does(hn.win > 0.5 ? "me" : "them", "won", "won") : hn.win > 0.5 ? "You won" : "You lost"
-            : `${hn.game && !lastNodeOfStep(sel) ? "≈" : ""}${hn.win === 0.5 ? "50/50" : `${formatChance(Math.max(hn.win, 1 - hn.win))} ${v.does(hn.win > 0.5 ? "me" : "them", "win", "wins")}`}`}
-        </span>
-        {h.now && playing.matches.length > 0 && (
-          <span>
-            <span className="muted">Playing now: </span>
-            {playing.matches.map((m, i) => (
-              <span key={m.match}>{i > 0 && " · "}{m.match} {m.score} <span className="muted">{m.minute}&apos;</span></span>
-            ))}
+          <b className="wt-when">{whenOf(sel)}</b>
+          <span className="wt-what">
+            {hn.movers.length > 0
+              ? hn.movers.map((m) => <MoverLine key={m.name} m={m} />)
+              : sel > 0 && !h.now && !hn.game
+                ? <span className="muted">{hn.moment ? `${hn.moment.match} ${hn.moment.score}` : steps[hn.step].events?.length ? "Final whistle and bonus" : "No points for either team"}</span>
+                : null}
+            {h.now && (playing.matches.length
+              ? <span className="muted">On now: {playing.matches.map((m) => `${m.match} ${m.minute}'`).join(" · ")}</span>
+              : <span className="muted">No match on right now</span>)}
           </span>
-        )}
-        {h.now && playing.matches.length === 0 && <span className="muted">No match on right now</span>}
-        {!hn.game && !hn.moment && !h.now && h.matches.length > 0 && <span className="muted">{h.matches.join(" · ")}</span>}
-        {hn.movers.map((m) => (
-          <span key={m.name} className={m.side}>{m.name} {m.side === "me" ? "+" : "−"}{m.points}</span>
-        ))}
-        {sel > 0 && !h.now && !hn.moment && hn.movers.length === 0 && <span className="muted">{steps[hn.step].events?.length ? "Final whistle and bonus" : "No points for either team"}</span>}
+          <span className="wt-chg num">
+            {finished && lastNode
+              ? <span className={hn.win > 0.5 ? "me" : hn.win < 0.5 ? "them" : undefined}>{hn.win === 0.5 ? "Draw" : v.spectator ? v.Does(hn.win > 0.5 ? "me" : "them", "won", "won") : hn.win > 0.5 ? "You won" : "You lost"}</span>
+              : sel > 0
+                ? <>{formatChance(nodes[sel - 1].win)} &rarr; <b className={hn.win > nodes[sel - 1].win ? "me" : hn.win < nodes[sel - 1].win ? "them" : undefined}>{hn.game && !lastNodeOfStep(sel) ? "≈" : ""}{formatChance(hn.win)}</b></>
+                : <>{formatChance(hn.win)}</>}
+            {!(finished && lastNode) && <span className="muted"> {v.does("me", "win", "wins")}</span>}
+          </span>
+          {(hn.moment || hn.game || (!h.now && h.matches.length > 0)) && (
+            <span className="wt-where muted">{hn.moment ? hn.moment.match : hn.game ? `${hn.game.match} · one of ${hn.game.of} at that time` : h.matches.join(" · ")}</span>
+          )}
         </>)}
       </div>
+      {w > 0 && moments.length > 0 && (
+        <div className="wt-moments">
+          <h3>Key moments</h3>
+          <ol>
+            {moments.map((i) => {
+              const nd = nodes[i];
+              const up = nd.win > nodes[i - 1].win;
+              return (
+                <li key={nd.key}>
+                  <button type="button" aria-pressed={sel === i} onClick={() => setHover(i)}>
+                    <b className="wt-when">{whenOf(i)}</b>
+                    <span className="wt-what">{nd.movers.slice(0, 2).map((m) => <MoverLine key={m.name} m={m} />)}</span>
+                    <span className="wt-chg num">{formatChance(nodes[i - 1].win)} &rarr; <b className={up ? "me" : "them"}>{formatChance(nd.win)}</b></span>
+                  </button>
+                </li>
+              );
+            })}
+          </ol>
+        </div>
+      )}
       <ol className="sr-only">
         {steps.map((s) => (
           <li key={s.key}>
-            {s.now ? "Now" : s.kickoff ?? "Deadline"}: {formatChance(s.win)}. {s.movers.map((m) => `${m.name} ${m.side === "me" ? "+" : "−"}${m.points}`).join(", ")}
+            {s.now ? "Now" : s.kickoff ?? "Deadline"}: {formatChance(s.win)}. {s.movers.map((m) => `${m.name}${m.what ? ` ${m.what}` : ""} ${moverPoints(m)}${m.owner ? (m.owner === "me" ? " for you" : " for them") : ""}`).join(", ")}
           </li>
         ))}
       </ol>
     </section>
   );
+}
+
+/** "Haaland scores +8 (C)": a player, what they did and what it was worth to the matchup (− when it helped them). */
+function MoverLine({ m }: { m: Point["movers"][number] }) {
+  return (
+    <span className="wt-mover">
+      {m.name}{m.what && <span className="muted"> {m.what}</span>}{" "}
+      <span className={m.owner ?? m.side}>{moverPoints(m)}</span>
+    </span>
+  );
+}
+
+/**
+ * A player's points: signed by his own points, for the team that owns him (coloured by that team), with (C) when
+ * captained. A player both teams own shows what he did to the gap instead (+ helped you).
+ */
+function moverPoints(m: Point["movers"][number]) {
+  const d = m.owner && m.delta !== undefined ? m.delta : m.side === "me" ? m.points : -m.points;
+  return `${d >= 0 ? "+" : "−"}${Math.abs(d)}${m.owner && m.mult === 2 ? " (C)" : m.owner && m.mult === 3 ? " (TC)" : ""}`;
 }

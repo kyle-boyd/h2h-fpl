@@ -5,6 +5,7 @@ import { fixtureState, scoreTeam, type ScoredTeam } from "./fpl/score";
 import { simulateTeams, winChance, type SimTeam } from "./fpl/sim";
 import { liveSimTeam } from "./projections";
 import { Replayer, type LogEntry } from "./recording";
+import { describeChange, type StatLike } from "./describe";
 
 /** One step of the win-chance timeline: the state after a kickoff slot has finished. */
 export interface TimelinePoint {
@@ -47,6 +48,15 @@ export interface Mover {
   name: string;
   side: "me" | "them";
   points: number;
+  /** What they did, in words: "scores, assist". */
+  what?: string;
+  /** Their multiplier: 2 captain, 3 triple captain. */
+  mult?: number;
+  /** Recorded moments: the match minute when it happened. */
+  minute?: number;
+  /** When only one team owns him: whose player he is, and his points change for that team (after captaincy). */
+  owner?: "me" | "them";
+  delta?: number;
 }
 
 export interface Timeline {
@@ -149,6 +159,10 @@ export function buildTimeline(args: {
 
   const short = (t: number) => boot.teams.get(t)?.shortName ?? "?";
   const label = (f: Fixture) => `${short(f.homeTeam)} v ${short(f.awayTeam)}`;
+  const statsIn = (id: number, ids: Set<number>): StatLike[] => [
+    ...(live.get(id)?.explain ?? []).filter((x) => ids.has(x.fixtureId)).flatMap((x) => x.stats),
+    ...[...(prov.get(id) ?? [])].filter(([fid]) => ids.has(fid)).map(([, v]) => ({ identifier: "bonus_provisional", value: v, points: v })),
+  ];
   const moversIn = (ids: Set<number>, top: number): Mover[] => {
     const net = new Map<number, number>();
     for (const id of new Set([...mm.keys(), ...tm.keys()])) {
@@ -159,7 +173,17 @@ export function buildTimeline(args: {
     return [...net]
       .sort((a, b) => Math.abs(b[1]) - Math.abs(a[1]))
       .slice(0, top)
-      .map(([id, n]) => ({ name: names.get(id) ?? `Player ${id}`, side: n > 0 ? ("me" as const) : ("them" as const), points: Math.abs(n) }));
+      .map(([id, n]) => ({
+        name: names.get(id) ?? `Player ${id}`,
+        side: n > 0 ? ("me" as const) : ("them" as const),
+        points: Math.abs(n),
+        what: describeChange([], statsIn(id, ids), false) || undefined,
+        ...((mm.get(id) ?? 0) > 0 && (tm.get(id) ?? 0) > 0
+          ? {}
+          : (mm.get(id) ?? 0) > 0
+            ? { owner: "me" as const, delta: n, mult: mm.get(id) }
+            : { owner: "them" as const, delta: -n, mult: tm.get(id) }),
+      }));
   };
 
   const sim = (done: Set<number>) => {
@@ -219,7 +243,7 @@ export function buildTimeline(args: {
         return { match: label(f), share, movers: moversIn(new Set([f.id]), 2) };
       }).sort((a, b) => Math.abs(a.share) - Math.abs(b.share));
     }
-    points.push({ kickoff, win, matches: fx.map(label), movers: moversIn(new Set(fx.map((f) => f.id)), 2), games, events: slotEvents?.length ? slotEvents : undefined });
+    points.push({ kickoff, win, matches: fx.map(label), movers: moversIn(new Set(fx.map((f) => f.id)), 3), games, events: slotEvents?.length ? slotEvents : undefined });
   }
   const playingFx = fixtures.filter((f) => fixtureState(f) === "playing" && (teamIds.has(f.homeTeam) || teamIds.has(f.awayTeam)));
   const playing = {
@@ -263,7 +287,8 @@ function recordedEvents(
   const rp = new Replayer(rec.log, fixtures);
   const out: (Omit<TimelineEvent, "frac"> & { fixtureId: number })[] = [];
   const lastScore = new Map<number, string>();
-  let prevMe = new Map<number, number>(), prevThem = new Map<number, number>();
+  // Each picked player's contribution and stats at the last moment, to say what changed since.
+  let prev = new Map<string, { c: number; stats: StatLike[] }>();
   rec.log.forEach((e, k) => {
     const players = e.p.filter((r) => ids.has(r[0]) && fxIds.has(r[1]));
     const scores = e.f.filter(([fid, , hs, as]) => fxIds.has(fid) && lastScore.get(fid) !== `${hs}-${as}`);
@@ -275,13 +300,33 @@ function recordedEvents(
     const pb = provisionalBonus(fx);
     const a = scoreTeam(rec.me, lv, fx, boot, pb), b = scoreTeam(rec.them, lv, fx, boot, pb);
     const [sa, sb] = simulateTeams([liveSimTeam(a, projById, fx, lv, boot), liveSimTeam(b, projById, fx, lv, boot)], 2000, seed);
-    const nowMe = new Map(a.picks.map((p) => [p.playerId, p.contribution]));
-    const nowThem = new Map(b.picks.map((p) => [p.playerId, p.contribution]));
-    const movers: Mover[] = [];
-    for (const [id, c] of nowMe) if (c !== (prevMe.get(id) ?? 0)) movers.push({ name: a.picks.find((p) => p.playerId === id)!.name, side: c > (prevMe.get(id) ?? 0) ? "me" : "them", points: Math.abs(c - (prevMe.get(id) ?? 0)) });
-    for (const [id, c] of nowThem) if (c !== (prevThem.get(id) ?? 0)) movers.push({ name: b.picks.find((p) => p.playerId === id)!.name, side: c > (prevThem.get(id) ?? 0) ? "them" : "me", points: Math.abs(c - (prevThem.get(id) ?? 0)) });
-    prevMe = nowMe;
-    prevThem = nowThem;
+    // Net per player: when both teams own him, his points only count for the difference in multipliers.
+    const next = new Map<string, { c: number; stats: StatLike[] }>();
+    const rowFix = new Map(players.map((r) => [r[0], r[1]]));
+    const net = new Map<number, { d: number; what: string; mults: number[]; owners: ("me" | "them")[]; raw: number; name: string; fid?: number }>();
+    for (const [team, mine] of [[a, true], [b, false]] as const) {
+      for (const p of team.picks) {
+        const key = `${mine ? "m" : "t"}${p.playerId}`;
+        const was = prev.get(key) ?? { c: 0, stats: [] };
+        next.set(key, { c: p.contribution, stats: p.explain });
+        const d = p.contribution - was.c;
+        const o = net.get(p.playerId) ?? { d: 0, what: "", mults: [], owners: [], raw: 0, name: p.name };
+        if (p.multiplier > 0) { o.mults.push(p.multiplier); o.owners.push(mine ? "me" : "them"); o.raw += d; }
+        o.d += mine ? d : -d;
+        if (d !== 0 && !o.what) o.what = describeChange(was.stats, p.explain, true);
+        o.fid ??= rowFix.get(p.playerId) ?? p.fixtures.find((x) => x.state === "playing")?.fixtureId ?? p.fixtures[0]?.fixtureId;
+        net.set(p.playerId, o);
+      }
+    }
+    prev = next;
+    const movers: Mover[] = [...net.values()].filter((o) => o.d !== 0).map((o) => ({
+      name: o.name,
+      side: o.d > 0 ? ("me" as const) : ("them" as const),
+      points: Math.abs(o.d),
+      what: o.what || undefined,
+      ...(o.owners.length === 1 ? { owner: o.owners[0], delta: o.raw, mult: o.mults[0] } : {}),
+      minute: fx.find((x) => x.id === o.fid)?.minutes,
+    }));
     const fid = players[0]?.[1] ?? scores[0][0];
     const f = fx.find((x) => x.id === fid)!;
     out.push({
