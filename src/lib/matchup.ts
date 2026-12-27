@@ -366,7 +366,7 @@ const reviewMemo = new Map<string, Promise<ReviewOut>>();
 function reviewCache(key: string, compute: () => Promise<ReviewOut>): Promise<ReviewOut> {
   const hit = reviewMemo.get(key);
   if (hit) return hit;
-  const p = unstable_cache(compute, ["review-v1", key], { revalidate: TTL.picksFinished })();
+  const p = unstable_cache(compute, ["review-v2", key], { revalidate: TTL.picksFinished })();
   reviewMemo.set(key, p);
   p.catch(() => reviewMemo.delete(key));
   if (reviewMemo.size > 200) reviewMemo.delete(reviewMemo.keys().next().value!);
