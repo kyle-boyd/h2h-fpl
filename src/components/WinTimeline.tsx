@@ -50,7 +50,8 @@ export default function WinTimeline({ timeline, finished, voice }: { timeline: T
   }, []);
 
   const steps: Step[] = timeline.points.map((p, i) => ({ key: `p${i}`, ...p }));
-  if (timeline.now !== null) steps.push({ key: "now", kickoff: null, win: timeline.now, matches: [], movers: [], now: true });
+  const playing = timeline.playing ?? { matches: [], movers: [] };
+  if (timeline.now !== null) steps.push({ key: "now", kickoff: null, win: timeline.now, matches: playing.matches.map((m) => m.match), movers: playing.movers, now: true });
   const n = steps.length;
   const innerW = Math.max(0, w - LEFT - RIGHT);
   const left = timeline.slotsLeft > 0 && !finished ? 1 : 0; // room for "still to play" after now
@@ -103,7 +104,8 @@ export default function WinTimeline({ timeline, finished, voice }: { timeline: T
   // A jump is only labelled with a player who pushed it that way (a rise can come from the other side blanking).
   const moverFor = (i: number, d: number) => nodes[i].movers.find((m) => (m.side === "me") === d > 0);
   const jumps = nodes
-    .map((nd, i) => ({ i, d: i > 0 && !steps[nd.step].now ? nd.win - nodes[i - 1].win : 0 }))
+    // "Now" is labelled with the matches being played, unless recorded moments already show them step by step.
+    .map((nd, i) => ({ i, d: i > 0 && !(steps[nd.step].now && nodes[i - 1].moment) ? nd.win - nodes[i - 1].win : 0 }))
     .filter((j) => Math.abs(j.d) >= 0.1 && moverFor(j.i, j.d))
     .sort((a, b) => Math.abs(b.d) - Math.abs(a.d))
     .slice(0, w < 520 ? 2 : 3)
@@ -140,7 +142,11 @@ export default function WinTimeline({ timeline, finished, voice }: { timeline: T
             Hover or tap the line for details.
           </InfoTip>
         </span>
-        <span>{!finished && timeline.slotsLeft ? `${timeline.slotsLeft} kickoff${timeline.slotsLeft === 1 ? "" : "s"} still to come` : timeline.points.some((p) => p.events?.length) ? "recorded live" : "after each match"}</span>
+        <span>{!finished && timeline.slotsLeft ? (() => {
+          const toCome = timeline.slotsLeft - (playing.matches.length ? 1 : 0);
+          const rest = `${toCome} kickoff${toCome === 1 ? "" : "s"} to come`;
+          return playing.matches.length ? (toCome ? `On now · ${rest}` : "Last match on now") : `${rest.replace("to come", "still to come")}`;
+        })() : timeline.points.some((p) => p.events?.length) ? "recorded live" : "after each match"}</span>
       </h2>
       <div className="wt" ref={ref} onMouseLeave={() => setHover(null)}>
         {w > 0 && (
@@ -225,7 +231,16 @@ export default function WinTimeline({ timeline, finished, voice }: { timeline: T
             ? hn.win === 0.5 ? "Draw" : v.spectator ? v.Does(hn.win > 0.5 ? "me" : "them", "won", "won") : hn.win > 0.5 ? "You won" : "You lost"
             : `${hn.game && !lastNodeOfStep(sel) ? "≈" : ""}${hn.win === 0.5 ? "50/50" : `${formatChance(Math.max(hn.win, 1 - hn.win))} ${v.does(hn.win > 0.5 ? "me" : "them", "win", "wins")}`}`}
         </span>
-        {!hn.game && !hn.moment && h.matches.length > 0 && <span className="muted">{h.matches.join(" · ")}</span>}
+        {h.now && playing.matches.length > 0 && (
+          <span>
+            <span className="muted">Playing now: </span>
+            {playing.matches.map((m, i) => (
+              <span key={m.match}>{i > 0 && " · "}{m.match} {m.score} <span className="muted">{m.minute}&apos;</span></span>
+            ))}
+          </span>
+        )}
+        {h.now && playing.matches.length === 0 && <span className="muted">No match on right now</span>}
+        {!hn.game && !hn.moment && !h.now && h.matches.length > 0 && <span className="muted">{h.matches.join(" · ")}</span>}
         {hn.movers.map((m) => (
           <span key={m.name} className={m.side}>{m.name} {m.side === "me" ? "+" : "−"}{m.points}</span>
         ))}
