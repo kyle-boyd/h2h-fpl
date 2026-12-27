@@ -53,6 +53,11 @@ export interface Timeline {
   points: TimelinePoint[];
   /** Live: slots still to finish (none for a finished gameweek). */
   slotsLeft: number;
+  /**
+   * Live: what has happened in the matches being played now, i.e. what moved the chance from the last finished
+   * kickoff to "now". Each match with its score and clock, and the players who scored in them (net, after captaincy).
+   */
+  playing: { matches: { match: string; score: string; minute: number }[]; movers: Mover[] };
 }
 
 type ProvBonus = Map<number, Map<number, number>>;
@@ -216,7 +221,12 @@ export function buildTimeline(args: {
     }
     points.push({ kickoff, win, matches: fx.map(label), movers: moversIn(new Set(fx.map((f) => f.id)), 2), games, events: slotEvents?.length ? slotEvents : undefined });
   }
-  return { points, slotsLeft };
+  const playingFx = fixtures.filter((f) => fixtureState(f) === "playing" && (teamIds.has(f.homeTeam) || teamIds.has(f.awayTeam)));
+  const playing = {
+    matches: playingFx.map((f) => ({ match: label(f), score: `${f.homeScore ?? 0}–${f.awayScore ?? 0}`, minute: f.minutes })),
+    movers: moversIn(new Set(playingFx.map((f) => f.id)), 4),
+  };
+  return { points, slotsLeft, playing };
 }
 
 // Replaying a recording takes a second or two; the result only changes when the log grows.
