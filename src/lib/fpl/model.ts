@@ -114,6 +114,7 @@ export interface FixtureOutlook {
   goals90: number; // expected goals per 90 in this fixture
   assists90: number;
   teamConcede: number; // team's expected goals against (full match)
+  teamScore: number; // team's expected goals for (full match); the simulation shares these out among its players
   saves90: number;
   bonus90: number;
   dcPerStart: number;
@@ -300,6 +301,7 @@ export function outlook(
     goals90: r.xg90 * attackMult * m.goalScale ** m.params.xgWeight,
     assists90: r.xa90 * attackMult * m.assistScale ** m.params.xgWeight,
     teamConcede,
+    teamScore: m.leagueGoals * own.attack * opp.defence * venue,
     saves90: r.saves90 * (opp.attack / 1),
     bonus90: r.bonus90,
     dcPerStart: r.dcPerStart,
