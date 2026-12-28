@@ -54,13 +54,13 @@ export interface Params {
 
 export const DEFAULT_PARAMS: Params = {
   decay: 0.85,
-  shrinkStarts: 2,
+  shrinkStarts: 1,
   shrink90: 4,
   shrinkTeam: 4,
   homeAdv: 1.1,
   xgWeight: 0.7,
   priceExp: 1,
-  startPrior: 0.5,
+  startPrior: 0.8,
 };
 
 export const RULES = {
