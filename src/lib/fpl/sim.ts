@@ -19,7 +19,18 @@ export type Remaining =
       dcNow: number; // defensive contribution actions so far
       dcDone: boolean; // already earned DC points
       savesNow: number;
+      /** The bonus race in this fixture, so provisional bonus can still change. Absent: bonus stays as it is. */
+      bonus?: BonusRace;
     };
+
+/** A player's place in a live fixture's BPS race. */
+export interface BonusRace {
+  /** Bonus already counted in his current points (provisional, from BPS now). */
+  now: number;
+  bps: number;
+  /** The leading other players in the fixture (up to 8), plus one entry per side for everyone else. */
+  rivals: { bps: number; pos: Pos; sameTeam: boolean; onPitch: boolean; rest?: boolean }[];
+}
 
 export interface SimPlayer {
   id: number;
@@ -57,6 +68,8 @@ export interface Forced {
   extra?: Record<number, number>;
   /** Players who must play (you cannot score from the bench). */
   mustPlay?: number[];
+  /** BPS that goes with the extra points, for the live bonus race. */
+  extraBps?: Record<number, number>;
 }
 
 export interface SimResult {
@@ -179,7 +192,8 @@ function samplePart(
   }
 
   // ---- fixture in progress ----
-  if (rem.status === "subbedOff") return done(0, rem.minutesNow > 0);
+  if (rem.status === "subbedOff")
+    return done(rem.bonus ? bonusSwing(rem.bonus, pos, 0, 0, 0, noScoring ? 0 : teamGoalsFor, teamGoalsAgainst, r) : 0, rem.minutesNow > 0);
   let minsLeft = rem.remFrac * 90;
   let minutesNow = rem.minutesNow;
   if (rem.status === "unused") {
@@ -193,8 +207,9 @@ function samplePart(
   if (minutesNow === 0) delta += 1; // appearance point on coming on
   const finalMins = minutesNow + minsLeft;
   if (minutesNow < 60 && finalMins >= 60) delta += 1;
-  delta += attack * share(teamGoalsFor, o.goals90 * f, lambdaFor, r) * RULES.goal[pos];
-  delta += attack * share(teamGoalsFor, o.assists90 * f, lambdaFor, r) * RULES.assist;
+  const goals = attack * share(teamGoalsFor, o.goals90 * f, lambdaFor, r);
+  const assists = attack * share(teamGoalsFor, o.assists90 * f, lambdaFor, r);
+  delta += goals * RULES.goal[pos] + assists * RULES.assist;
   // Goals conceded from here on (shared team sample, already scaled to time left).
   const gaNew = binom(teamGoalsAgainst, Math.min(1, minsLeft / Math.max(1, rem.remFrac * 90)), r);
   const csPts = RULES.cleanSheet[pos];
@@ -212,8 +227,69 @@ function samplePart(
     if (rem.dcNow + poisson(pace * f, r) >= need) delta += RULES.dcPoints;
   }
   delta += o.cards90 * f;
+  if (rem.bonus) delta += bonusSwing(rem.bonus, pos, f, goals, assists, attack ? teamGoalsFor : 0, teamGoalsAgainst, r);
   return done(delta, true);
 }
+
+// ---- live bonus: the rest of the BPS race ----
+// BPS for a goal by position, and for an assist; a steady trickle from passes, tackles and so on while on the
+// pitch; random noise for everything else. The bonus race is drawn per player (rivals are not shared between
+// two picked players in the same fixture), and clean-sheet BPS changes are left out. "Everyone else" on a side
+// (rest) only counts in the race in a run where one of them scores.
+export const GOAL_BPS = { 1: 12, 2: 12, 3: 18, 4: 24 } as Record<Pos, number>;
+export const ASSIST_BPS = 9;
+const BPS_PER_MIN = 0.15;
+const BPS_SD_90 = 5;
+function normal(r: () => number): number {
+  return Math.sqrt(-2 * Math.log(r() || 1e-12)) * Math.cos(2 * Math.PI * r());
+}
+const rivalBps = new Float64Array(16);
+const restHit = new Uint8Array(16);
+
+/**
+ * Change from the provisional bonus counted now to the bonus at full time, in one run.
+ * `f` is his share of 90 minutes still to play (0 if off); goals and assists are his in this run; teamFor and
+ * teamAgainst are his team's goals and goals conceded in the rest of the match in this run.
+ */
+function bonusSwing(b: BonusRace, pos: Pos, f: number, goals: number, assists: number, teamFor: number, teamAgainst: number, r: () => number): number {
+  const left = Math.max(f, b.rivals.some((x) => x.onPitch) ? 0.05 : 0);
+  const mine = b.bps + (f > 0 ? BPS_PER_MIN * 90 * f + BPS_SD_90 * Math.sqrt(f) * normal(r) : 0) + goals * GOAL_BPS[pos] + assists * ASSIST_BPS;
+  const n = Math.min(b.rivals.length, rivalBps.length);
+  for (let i = 0; i < n; i++) {
+    const x = b.rivals[i];
+    rivalBps[i] = x.bps + (x.onPitch ? BPS_PER_MIN * 90 * left + BPS_SD_90 * Math.sqrt(left) * normal(r) : 0);
+    restHit[i] = 0;
+  }
+  // Goals he did not score or assist go to rivals on the pitch, by position.
+  const give = (sameTeam: boolean, count: number, amount: (p: Pos) => number) => {
+    for (let g = 0; g < count; g++) {
+      let tot = 0;
+      for (let i = 0; i < n; i++) { const x = b.rivals[i]; if (x.onPitch && x.sameTeam === sameTeam) tot += attackWeight(x); }
+      if (tot <= 0) return;
+      let u = r() * tot;
+      for (let i = 0; i < n; i++) {
+        const x = b.rivals[i];
+        if (!x.onPitch || x.sameTeam !== sameTeam) continue;
+        u -= attackWeight(x);
+        if (u <= 0) {
+          const a = amount(x.pos);
+          rivalBps[i] += a;
+          if (x.rest && a > ASSIST_BPS) restHit[i] = 1; // someone outside the leaders scored: he joins the race
+          break;
+        }
+      }
+    }
+  };
+  give(true, Math.max(0, teamFor - goals), (p) => GOAL_BPS[p]);
+  give(true, Math.max(0, teamFor - assists), () => (r() < 0.75 ? ASSIST_BPS : 0));
+  give(false, teamAgainst, (p) => GOAL_BPS[p]);
+  give(false, teamAgainst, () => (r() < 0.75 ? ASSIST_BPS : 0));
+  let above = 0;
+  for (let i = 0; i < n; i++) if ((!b.rivals[i].rest || restHit[i]) && rivalBps[i] > mine) above++;
+  const final = above === 0 ? 3 : above === 1 ? 2 : above === 2 ? 1 : 0;
+  return final - b.now;
+}
+const attackWeight = (x: { pos: Pos; rest?: boolean }) => (x.rest ? 4 : x.pos === 4 ? 3 : x.pos === 3 ? 2 : x.pos === 2 ? 0.7 : 0);
 
 /** Simulate a team many times, applying autosubs and captaincy each run. */
 export function simulateTeams(teams: SimTeam[], runs = 3000, seed = 7, forced: Forced = {}): SimResult[] {
@@ -275,7 +351,10 @@ export function simulateTeams(teams: SimTeam[], runs = 3000, seed = 7, forced: F
       base: p.current + (extra[p.id] ?? 0),
       playedBase: p.playedAlready || p.id in extra,
       force: mustPlay.has(p.id),
-      rems: p.remaining.map((rem) => ({ rem, k: keyIdx.get(rem.key)!, bRate: rem.kind === "full" ? bonusRate(rem.o, p.pos) : 0, s: slotIdx.get(`${p.id}|${rem.key}`)!, noScore: noScoring.has(rem.key) })),
+      rems: p.remaining.map((r0) => {
+        const rem = withBps(r0, forced.extraBps?.[p.id]);
+        return { rem, k: keyIdx.get(rem.key)!, bRate: rem.kind === "full" ? bonusRate(rem.o, p.pos) : 0, s: slotIdx.get(`${p.id}|${rem.key}`)!, noScore: noScoring.has(rem.key) };
+      }),
     })),
     part: t.players.map((p) => new Float64Array(p.remaining.length)),
     byKey: new Float64Array(nk),
@@ -339,6 +418,12 @@ export function simulateTeams(teams: SimTeam[], runs = 3000, seed = 7, forced: F
     for (const k of prep[ti].keyOrder) bk[keys[k]] = prep[ti].byKey[k] / runs;
     return { mean: s.reduce((a, b) => a + b, 0) / s.length, p10: q(0.1), p90: q(0.9), samples: s, byKey: bk };
   });
+}
+
+/** A live remaining with forced extra BPS added to the player's bonus race (a what-if goal brings its BPS). */
+function withBps(rem: Remaining, extra: number | undefined): Remaining {
+  if (!extra || rem.kind !== "partial" || !rem.bonus) return rem;
+  return { ...rem, bonus: { ...rem.bonus, bps: rem.bonus.bps + extra } };
 }
 
 /** FPL's autosub and captaincy rules for one team, with what does not change between runs worked out once. */

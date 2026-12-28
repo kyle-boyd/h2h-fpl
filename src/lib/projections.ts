@@ -6,7 +6,8 @@ import { parseFixtures, parseLive, type Bootstrap, type Fixture, type GameEvent,
 import { availability, type PlayerProj } from "./fpl/project";
 import type { ScoredTeam } from "./fpl/score";
 import { fixtureState } from "./fpl/score";
-import type { Remaining, SimTeam } from "./fpl/sim";
+import type { BonusRace, Remaining, SimTeam } from "./fpl/sim";
+import { bonusFromBps } from "./fpl/bonus";
 
 type GwInputJson = { gw: number; stats: [number, GwStat][]; fixtures: GwInput["fixtures"] };
 
@@ -132,6 +133,31 @@ export function matchClock(live: Map<number, LivePlayer>): Map<number, number> {
   return clock;
 }
 
+/** A player's place in a live fixture's BPS race: the bonus counted now, and the leading others. */
+function bonusRace(playerId: number, f: Fixture, clock: number, live: Map<number, LivePlayer>, boot: Bootstrap): BonusRace | undefined {
+  if (!f.bps.length) return undefined;
+  const awarded = f.bonus.length ? new Map(f.bonus.map((b) => [b.playerId, b.value])) : bonusFromBps(f.bps);
+  const teamOf = (id: number) => boot.players.get(id)?.teamId;
+  const myTeam = teamOf(playerId);
+  const onPitch = (id: number) => {
+    const lv = live.get(id);
+    const m = lv?.explain.find((x) => x.fixtureId === f.id)?.stats.find((s) => s.identifier === "minutes")?.value ?? 0;
+    return m > 0 && !((lv?.starts ?? 0) > 0 && m < clock - 2);
+  };
+  const others = f.bps.filter((b) => b.playerId !== playerId).sort((a, b) => b.value - a.value);
+  const top = others.slice(0, 8);
+  const rest = (same: boolean) => others.slice(8).find((b) => (teamOf(b.playerId) === myTeam) === same)?.value ?? 0;
+  return {
+    now: awarded.get(playerId) ?? 0,
+    bps: f.bps.find((b) => b.playerId === playerId)?.value ?? 0,
+    rivals: [
+      ...top.map((b) => ({ bps: b.value, pos: (boot.players.get(b.playerId)?.position ?? 3) as Pos, sameTeam: teamOf(b.playerId) === myTeam, onPitch: onPitch(b.playerId) })),
+      { bps: rest(true), pos: 3 as Pos, sameTeam: true, onPitch: true, rest: true },
+      { bps: rest(false), pos: 3 as Pos, sameTeam: false, onPitch: true, rest: true },
+    ],
+  };
+}
+
 /**
  * Live: turn a scored team into a simulation input, using the game state of
  * each fixture (time left, score) and of each player (on the pitch, subbed off, unused).
@@ -177,6 +203,7 @@ export function liveSimTeam(
           dcNow: lv?.dcCount ?? 0,
           dcDone: p.explain.some((s) => s.identifier === "defensive_contribution" && s.points > 0),
           savesNow: lv?.saves ?? 0,
+          bonus: bonusRace(p.playerId, f, t, live, boot),
         });
       }
       return { id: p.playerId, pos: p.position, current: p.points, playedAlready: p.minutes > 0, remaining };
