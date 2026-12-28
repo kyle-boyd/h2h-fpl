@@ -2,8 +2,8 @@
 
 import { createContext, useContext, useMemo, useState, type ReactNode } from "react";
 import type { WhatIfData, WhatIfPlayer } from "@/lib/matchup";
-import { RULES } from "@/lib/fpl/model";
-import { formatChance, simulateTeams, winChance, type Forced } from "@/lib/fpl/sim";
+import { RULES, type Pos } from "@/lib/fpl/model";
+import { ASSIST_BPS, GOAL_BPS, formatChance, simulateTeams, winChance, type Forced } from "@/lib/fpl/sim";
 import { voice as makeVoice, type Voice, type VoiceData } from "@/lib/voice";
 
 type Kind = "goal" | "assist" | "cs";
@@ -31,8 +31,12 @@ function eventPoints(p: WhatIfPlayer, kind: Kind) {
   return kind === "goal" ? RULES.goal[p.pos] : kind === "assist" ? RULES.assist : RULES.cleanSheet[p.pos];
 }
 
+function eventBps(pos: Pos, kind: "goal" | "assist") {
+  return kind === "goal" ? GOAL_BPS[pos] : ASSIST_BPS;
+}
+
 function toForced(events: Event[], byId: Map<number, WhatIfPlayer>): Forced {
-  const f: Required<Forced> = { goalsAgainst: {}, noMoreGoals: [], noMoreScoring: [], extra: {}, mustPlay: [] };
+  const f: Required<Forced> = { goalsAgainst: {}, noMoreGoals: [], noMoreScoring: [], extra: {}, extraBps: {}, mustPlay: [] };
   for (const e of events) {
     const p = byId.get(e.playerId);
     if (!p) continue;
@@ -43,6 +47,7 @@ function toForced(events: Event[], byId: Map<number, WhatIfPlayer>): Forced {
       f.noMoreScoring.push(p.oppKey); // ...so the other team's attackers score nothing more
     } else {
       f.extra[p.id] = (f.extra[p.id] ?? 0) + eventPoints(p, e.kind);
+      f.extraBps[p.id] = (f.extraBps[p.id] ?? 0) + eventBps(p.pos, e.kind);
       f.goalsAgainst[p.oppKey] = (f.goalsAgainst[p.oppKey] ?? 0) + 1; // a goal or assist means the other team concedes
     }
   }
