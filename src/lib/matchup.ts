@@ -463,7 +463,7 @@ export async function loadMatchup(leagueId: number, gw: number, entryId: number 
     const needProj = autoMode === "prep" || entryId !== null;
     const { model, gws } = needProj ? await loadModel(gw, boot.events, boot) : { model: null, gws: [] as number[] };
     mark("model");
-    const projPlayers = model ? playerProjections(boot, model, fixtures, autoMode) : [];
+    const projPlayers = model ? playerProjections(boot, model, fixtures, autoMode, autoMode === "live" ? liveData : null) : [];
     mark("projections");
 
     const { table, tableIsLive } = liveTable(before, liveMatches, gw, standings.startEvent, autoMode);

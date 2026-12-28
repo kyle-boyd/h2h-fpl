@@ -190,6 +190,15 @@ export function simulateTeams(teams: SimTeam[], runs = 3000, seed = 7, forced: F
         const k = keyIdx.get(rem.key)!;
         if (!seen[k]) { seen[k] = 1; lambda[k] = rem.o.teamConcede * (rem.kind === "partial" ? rem.remFrac : 1); }
       }
+  // One draw per player per fixture, shared by every team that owns him: in a head to head both teams often
+  // have the same player (often the same captain), and his goals must count for both in the same run.
+  const slotIdx = new Map<string, number>();
+  for (const t of teams) for (const p of t.players) for (const rem of p.remaining) {
+    const sk = `${p.id}|${rem.key}`;
+    if (!slotIdx.has(sk)) slotIdx.set(sk, slotIdx.size);
+  }
+  const ns = slotIdx.size;
+  const sVal = new Float64Array(ns), sPlayed = new Uint8Array(ns), sDone = new Uint8Array(ns);
   const zero = keys.map((k) => zeroGa.has(k));
   const add = keys.map((k) => addGa[k] ?? 0);
   const ga = new Float64Array(nk);
@@ -203,7 +212,7 @@ export function simulateTeams(teams: SimTeam[], runs = 3000, seed = 7, forced: F
       base: p.current + (extra[p.id] ?? 0),
       playedBase: p.playedAlready || p.id in extra,
       force: mustPlay.has(p.id),
-      rems: p.remaining.map((rem) => ({ rem, k: keyIdx.get(rem.key)!, noScore: noScoring.has(rem.key) })),
+      rems: p.remaining.map((rem) => ({ rem, k: keyIdx.get(rem.key)!, s: slotIdx.get(`${p.id}|${rem.key}`)!, noScore: noScoring.has(rem.key) })),
     })),
     part: t.players.map((p) => new Float64Array(p.remaining.length)),
     byKey: new Float64Array(nk),
@@ -220,6 +229,7 @@ export function simulateTeams(teams: SimTeam[], runs = 3000, seed = 7, forced: F
       const n = poisson(lambda[k], r);
       ga[k] = zero[k] ? 0 : n + add[k];
     }
+    sDone.fill(0);
     for (let ti = 0; ti < prep.length; ti++) {
       const tp = prep[ti];
       const ps = tp.players;
@@ -230,10 +240,15 @@ export function simulateTeams(teams: SimTeam[], runs = 3000, seed = 7, forced: F
         const part = tp.part[j];
         for (let q = 0; q < pp.rems.length; q++) {
           const rr = pp.rems[q];
-          const x = samplePart(rr.rem, pp.p.pos, ga[rr.k], r, pp.force, rr.noScore);
+          if (!sDone[rr.s]) {
+            sVal[rr.s] = samplePart(rr.rem, pp.p.pos, ga[rr.k], r, pp.force, rr.noScore);
+            sPlayed[rr.s] = sampledPlayed ? 1 : 0;
+            sDone[rr.s] = 1;
+          }
+          const x = sVal[rr.s];
           part[q] = x;
           total += x;
-          pl = pl || sampledPlayed;
+          pl = pl || sPlayed[rr.s] === 1;
         }
         pts[j] = total;
         played[j] = pl ? 1 : 0;
