@@ -69,7 +69,14 @@ export function loadModel(gw: number, events: GameEvent[], boot: Bootstrap): Pro
 
 const r3 = (x: number) => Math.round(x * 1000) / 1000;
 
-export function playerProjections(boot: Bootstrap, model: ModelState, fixtures: Fixture[], mode: "prep" | "live" | "review"): PlayerProj[] {
+/**
+ * `live` (live mode): this week's live data. A player who has already played in a fixture was available for it,
+ * whatever FPL's flag says now: a flag raised during the week (a suspension, a knock) must not rewrite how the
+ * earlier points on the timeline looked.
+ */
+export function playerProjections(
+  boot: Bootstrap, model: ModelState, fixtures: Fixture[], mode: "prep" | "live" | "review", live?: Map<number, LivePlayer> | null,
+): PlayerProj[] {
   const out: PlayerProj[] = [];
   for (const p of boot.players.values()) {
     // Review: today's injury flags say nothing about a past week, so assume available
@@ -78,9 +85,10 @@ export function playerProjections(boot: Bootstrap, model: ModelState, fixtures: 
     const fx = fixtures.filter((f) => f.homeTeam === p.teamId || f.awayTeam === p.teamId);
     let proj = 0;
     const outlooks: PlayerProj["outlooks"] = [];
+    const playedIn = new Set((live?.get(p.id)?.explain ?? []).filter((x) => x.stats.some((s) => s.identifier === "minutes" && s.value > 0)).map((x) => x.fixtureId));
     for (const f of fx) {
       const home = f.homeTeam === p.teamId;
-      const o = outlook(model, p.id, { opponent: home ? f.awayTeam : f.homeTeam, home }, avail);
+      const o = outlook(model, p.id, { opponent: home ? f.awayTeam : f.homeTeam, home }, playedIn.has(f.id) ? 1 : avail);
       if (!o) continue;
       proj += expectedPoints(o, p.position as Pos);
       outlooks.push({
